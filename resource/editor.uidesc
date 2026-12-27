@@ -1,0 +1,3284 @@
+{
+	"vstgui-ui-description": {
+		"version": "1",
+		"fonts": {
+			"default": {
+				"font-name": "Tahoma",
+				"size": "13"
+			},
+			"status": {
+				"font-name": "Tahoma",
+				"size": "11"
+			}
+		},
+		"control-tags": {
+			"OutputGain": "0",
+			"PresetIndex": "1",
+			"Mix": "2",
+			"InputGain": "3",
+			"DelayType": "4",
+			"DelayTime": "5",
+			"DelayFeedback": "6",
+			"DelayTone": "7",
+			"Bypass": "8",
+			"DelayFilterType": "9",
+			"DelaySync": "10",
+			"DelaySteps": "11",
+			"DelayPingPongPan": "12",
+			"DelaySampleRate": "13",
+			"DelayBits": "14",
+			"DistortionOn": "15",
+			"DistortionDrive": "16",
+			"DistortionMix": "17",
+			"PitchOn": "18",
+			"PitchShift": "19",
+			"PitchSlice": "20",
+			"ChorusOn": "21",
+			"ChorusRate": "22",
+			"ChorusMix": "23",
+			"ReverbOn": "24",
+			"ReverbSize": "25",
+			"ReverbDecay": "26",
+			"ReverbTone": "27",
+			"ReverbMix": "28",
+			"DelayDiffusion": "29",
+			"DelayChorus": "30",
+			"DelayDrive": "31",
+			"PositionMode": "32",
+			"PositionAngle": "33",
+			"PositionDistance": "34",
+			"PositionLoudness": "35",
+			"DelayMix": "36",
+			"DelayPan": "37",
+			"QualityOn": "38",
+			"QualityRate": "39",
+			"QualityBits": "40",
+			"GateOn": "41",
+			"GateThreshold": "42",
+			"GateAttack": "43",
+			"GateRelease": "44",
+			"FilterOn": "45",
+			"FilterType": "46",
+			"FilterCutoff": "47",
+			"FilterSlope": "48",
+			"TremoloOn": "49",
+			"TremoloWave": "50",
+			"TremoloRate": "51",
+			"TremoloDepth": "52",
+			"PositionRoom": "53",
+			"DiffuseOn": "54",
+			"DiffuseSize": "55",
+			"DiffuseMix": "56",
+			"VoiceOn": "57",
+			"VoiceCodecType": "58",
+			"VoiceBitrate": "59",
+			"VoiceRate": "60",
+			"VoiceSpeexBitrate": "61",
+			"VoicePacketLoss": "62",
+			"QualityPlace": "63",
+			"VoicePlace": "64",
+			"GatePlace": "65",
+			"DistortionPlace": "66",
+			"PitchPlace": "67",
+			"FilterPlace": "68",
+			"ChorusPlace": "69",
+			"TremoloPlace": "70",
+			"DiffusePlace": "71",
+			"ReverbPlace": "72",
+			"PresetPlace": "73",
+			"DelayPlace": "74",
+			"Seed": "75",
+			"Status": "1000"
+		},
+		"colors": {
+			"background": "#4c5844ff",
+			"text": "#d8ded3ff",
+			"bright-text": "#ffffffff",
+			"dim-text": "#a0aa95ff",
+			"status-text": "#ffb23eff"
+		},
+		"templates": {
+			"Editor": {
+				"attributes": {
+					"class": "CViewContainer",
+					"background-color": "background",
+					"background-color-draw-style": "filled",
+					"transparent": "false",
+					"origin": "0, 0",
+					"size": "994, 660"
+				},
+				"children": {
+					"CTextLabel": {
+						"attributes": {
+							"class": "CTextLabel",
+							"custom-view-name": "SteamLabel",
+							"title": "Source DSP",
+							"font": "default",
+							"font-color": "bright-text",
+							"text-alignment": "left",
+							"transparent": "true",
+							"origin": "12, 6",
+							"size": "72, 24"
+						}
+					},
+					"CTextButton": {
+						"attributes": {
+							"class": "CTextButton",
+							"custom-view-name": "SteamLink",
+							"action": "open-repository",
+							"title": "",
+							"kick-style": "true",
+							"origin": "88, 6",
+							"size": "326, 24"
+						}
+					},
+					"CMultiLineTextLabel": {
+						"attributes": {
+							"class": "CMultiLineTextLabel",
+							"control-tag": "Status",
+							"title": "",
+							"font": "status",
+							"font-color": "status-text",
+							"font-antialias": "false",
+							"style-no-frame": "true",
+							"text-alignment": "right",
+							"text-inset": "0, 0",
+							"line-layout": "wrap",
+							"auto-height": "false",
+							"vertical-centered": "true",
+							"transparent": "true",
+							"status-label": "true",
+							"origin": "418, 0",
+							"size": "228, 34"
+						}
+					},
+					"CTextButton": {
+						"attributes": {
+							"class": "CTextButton",
+							"custom-view-name": "SteamButton",
+							"action": "undo",
+							"title": "Undo",
+							"kick-style": "true",
+							"tooltip": "Ctrl+Z",
+							"origin": "654, 5",
+							"size": "40, 24"
+						}
+					},
+					"CTextButton": {
+						"attributes": {
+							"class": "CTextButton",
+							"custom-view-name": "SteamButton",
+							"action": "redo",
+							"title": "Redo",
+							"kick-style": "true",
+							"tooltip": "Ctrl+Y or Ctrl+Shift+Z",
+							"origin": "698, 5",
+							"size": "40, 24"
+						}
+					},
+					"COptionMenu": {
+						"attributes": {
+							"class": "COptionMenu",
+							"custom-view-name": "SteamDropDown",
+							"theme-menu": "true",
+							"tooltip": "How this window looks. It stays the same in every project.",
+							"origin": "746, 6",
+							"size": "92, 24"
+						}
+					},
+					"COptionMenu": {
+						"attributes": {
+							"class": "COptionMenu",
+							"custom-view-name": "SteamDropDown",
+							"size-menu": "true",
+							"tooltip": "The size of this window. It stays the same in every project.",
+							"origin": "842, 6",
+							"size": "64, 24"
+						}
+					},
+					"CCheckBox": {
+						"attributes": {
+							"class": "CCheckBox",
+							"custom-view-name": "SteamCheckBox",
+							"control-tag": "Bypass",
+							"title": "Bypass",
+							"origin": "914, 6",
+							"size": "68, 24"
+						}
+					},
+					"CView": {
+						"attributes": {
+							"class": "CView",
+							"custom-view-name": "SteamDivider",
+							"origin": "12, 34",
+							"size": "970, 3"
+						}
+					},
+					"CViewContainer": {
+						"attributes": {
+							"class": "CViewContainer",
+							"transparent": "true",
+							"visible-when": "main-page",
+							"origin": "12, 41",
+							"size": "970, 465"
+						},
+						"children": {
+							"CTextLabel": {
+								"attributes": {
+									"class": "CTextLabel",
+									"custom-view-name": "SteamLabel",
+									"title": "Drag these to change their order.",
+									"font": "default",
+									"font-color": "dim-text",
+									"text-alignment": "left",
+									"transparent": "true",
+									"visible-when": "effects-tab",
+									"origin": "137, 2",
+									"size": "197, 24"
+								}
+							},
+							"CCheckBox": {
+								"attributes": {
+									"class": "CCheckBox",
+									"custom-view-name": "SteamCheckBox",
+									"action": "compare-preset",
+									"visible-when": "preset-edited",
+									"title": "Original",
+									"tooltip": "Plays and shows the preset without your changes. Uncheck it to get them back.",
+									"origin": "137, 0",
+									"size": "81, 24"
+								}
+							},
+							"CTextButton": {
+								"attributes": {
+									"class": "CTextButton",
+									"custom-view-name": "SteamButton",
+									"action": "reset-preset",
+									"visible-when": "preset-edited",
+									"title": "",
+									"kick-style": "true",
+									"origin": "224, 0",
+									"size": "110, 24"
+								}
+							},
+							"CView": {
+								"attributes": {
+									"class": "CView",
+									"custom-view-name": "SteamTabPage",
+									"origin": "0, 27",
+									"size": "334, 438"
+								}
+							},
+							"CTextButton": {
+								"attributes": {
+									"class": "CTextButton",
+									"custom-view-name": "SteamTab",
+									"action": "effects-tab",
+									"title": "Effects",
+									"kick-style": "true",
+									"origin": "0, 2",
+									"size": "64, 26"
+								}
+							},
+							"CTextButton": {
+								"attributes": {
+									"class": "CTextButton",
+									"custom-view-name": "SteamTab",
+									"action": "preset-tab",
+									"title": "Preset",
+									"kick-style": "true",
+									"tooltip": "Change the values of the chosen preset. They're saved with the project.",
+									"origin": "65, 2",
+									"size": "64, 26"
+								}
+							},
+							"CScrollView": {
+								"attributes": {
+									"class": "CScrollView",
+									"custom-view-name": "SmoothScrollView",
+									"visible-when": "preset-tab",
+									"container-size": "315, 436",
+									"horizontal-scrollbar": "false",
+									"vertical-scrollbar": "true",
+									"overlay-scrollbars": "false",
+									"auto-hide-scrollbars": "false",
+									"scrollbar-width": "17",
+									"auto-drag-scrolling": "false",
+									"bordered": "false",
+									"transparent": "true",
+									"origin": "1, 28",
+									"size": "332, 436"
+								},
+								"children": {
+									"CViewContainer": {
+										"attributes": {
+											"class": "CViewContainer",
+											"custom-view-name": "PresetList",
+											"transparent": "true",
+											"origin": "0, 0",
+											"size": "315, 436"
+										}
+									}
+								}
+							},
+							"CScrollView": {
+								"attributes": {
+									"class": "CScrollView",
+									"custom-view-name": "SmoothScrollView",
+									"visible-when": "effects-tab",
+									"container-size": "315, 1058",
+									"horizontal-scrollbar": "false",
+									"vertical-scrollbar": "true",
+									"overlay-scrollbars": "false",
+									"auto-hide-scrollbars": "false",
+									"scrollbar-width": "17",
+									"auto-drag-scrolling": "false",
+									"bordered": "false",
+									"transparent": "true",
+									"origin": "1, 28",
+									"size": "332, 436"
+								},
+								"children": {
+									"CViewContainer": {
+										"attributes": {
+											"class": "CViewContainer",
+											"custom-view-name": "EffectsList",
+											"transparent": "true",
+											"origin": "0, 0",
+											"size": "315, 1058"
+										},
+										"children": {
+											"CViewContainer": {
+												"attributes": {
+													"class": "CViewContainer",
+													"transparent": "true",
+													"origin": "0, -4",
+													"size": "315, 76"
+												},
+												"children": {
+													"CView": {
+														"attributes": {
+															"class": "CView",
+															"custom-view-name": "SteamDivider",
+															"origin": "8, 0",
+															"size": "299, 3"
+														}
+													},
+													"CView": {
+														"attributes": {
+															"class": "CView",
+															"custom-view-name": "SteamDragHandle",
+															"origin": "4, 12",
+															"size": "18, 24"
+														}
+													},
+													"CCheckBox": {
+														"attributes": {
+															"class": "CCheckBox",
+															"custom-view-name": "SteamCheckBox",
+															"control-tag": "QualityOn",
+															"title": "Quality",
+															"origin": "22, 12",
+															"size": "84, 24"
+														}
+													},
+													"CViewContainer": {
+														"attributes": {
+															"class": "CViewContainer",
+															"transparent": "true",
+															"enabled-by": "quality",
+															"origin": "106, 12",
+															"size": "209, 54"
+														},
+														"children": {
+															"CTextLabel": {
+																"attributes": {
+																	"class": "CTextLabel",
+																	"custom-view-name": "SteamLabel",
+																	"title": "Rate",
+																	"font": "default",
+																	"font-color": "text",
+																	"text-alignment": "left",
+																	"transparent": "true",
+																	"origin": "0, 0",
+																	"size": "48, 24"
+																}
+															},
+															"COptionMenu": {
+																"attributes": {
+																	"class": "COptionMenu",
+																	"custom-view-name": "SteamDropDown",
+																	"control-tag": "QualityRate",
+																	"origin": "50, 0",
+																	"size": "130, 24"
+																}
+															},
+															"CTextLabel": {
+																"attributes": {
+																	"class": "CTextLabel",
+																	"custom-view-name": "SteamLabel",
+																	"title": "Bits",
+																	"font": "default",
+																	"font-color": "text",
+																	"text-alignment": "left",
+																	"transparent": "true",
+																	"origin": "0, 30",
+																	"size": "48, 24"
+																}
+															},
+															"CSlider": {
+																"attributes": {
+																	"class": "CSlider",
+																	"custom-view-name": "SteamSlider",
+																	"control-tag": "QualityBits",
+																	"wheel-inc-value": "0.071429",
+																	"origin": "50, 30",
+																	"size": "70, 24"
+																}
+															},
+															"CTextEdit": {
+																"attributes": {
+																	"class": "CTextEdit",
+																	"custom-view-name": "SteamTextBox",
+																	"control-tag": "QualityBits",
+																	"origin": "126, 30",
+																	"size": "54, 24"
+																}
+															}
+														}
+													}
+												}
+											},
+											"CViewContainer": {
+												"attributes": {
+													"class": "CViewContainer",
+													"transparent": "true",
+													"origin": "0, 72",
+													"size": "315, 136"
+												},
+												"children": {
+													"CView": {
+														"attributes": {
+															"class": "CView",
+															"custom-view-name": "SteamDivider",
+															"origin": "8, 0",
+															"size": "299, 3"
+														}
+													},
+													"CView": {
+														"attributes": {
+															"class": "CView",
+															"custom-view-name": "SteamDragHandle",
+															"origin": "4, 12",
+															"size": "18, 24"
+														}
+													},
+													"CCheckBox": {
+														"attributes": {
+															"class": "CCheckBox",
+															"custom-view-name": "SteamCheckBox",
+															"control-tag": "VoiceOn",
+															"title": "Voice",
+															"origin": "22, 12",
+															"size": "84, 24"
+														}
+													},
+													"CViewContainer": {
+														"attributes": {
+															"class": "CViewContainer",
+															"transparent": "true",
+															"enabled-by": "voice",
+															"origin": "106, 12",
+															"size": "209, 24"
+														},
+														"children": {
+															"CTextLabel": {
+																"attributes": {
+																	"class": "CTextLabel",
+																	"custom-view-name": "SteamLabel",
+																	"title": "Codec",
+																	"font": "default",
+																	"font-color": "text",
+																	"text-alignment": "left",
+																	"transparent": "true",
+																	"origin": "0, 0",
+																	"size": "48, 24"
+																}
+															},
+															"COptionMenu": {
+																"attributes": {
+																	"class": "COptionMenu",
+																	"custom-view-name": "SteamDropDown",
+																	"control-tag": "VoiceCodecType",
+																	"origin": "50, 0",
+																	"size": "130, 24"
+																}
+															}
+														}
+													},
+													"CViewContainer": {
+														"attributes": {
+															"class": "CViewContainer",
+															"transparent": "true",
+															"enabled-by": "voice-knobs",
+															"origin": "106, 42",
+															"size": "209, 84"
+														},
+														"children": {
+															"CViewContainer": {
+																"attributes": {
+																	"class": "CViewContainer",
+																	"transparent": "true",
+																	"visible-when": "celt",
+																	"origin": "0, 0",
+																	"size": "209, 24"
+																},
+																"children": {
+																	"CTextLabel": {
+																		"attributes": {
+																			"class": "CTextLabel",
+																			"custom-view-name": "SteamLabel",
+																			"title": "Bitrate",
+																			"font": "default",
+																			"font-color": "text",
+																			"text-alignment": "left",
+																			"transparent": "true",
+																			"origin": "0, 0",
+																			"size": "48, 24"
+																		}
+																	},
+																	"CSlider": {
+																		"attributes": {
+																			"class": "CSlider",
+																			"custom-view-name": "SteamSlider",
+																			"control-tag": "VoiceBitrate",
+																			"wheel-inc-value": "0.016667",
+																			"origin": "50, 0",
+																			"size": "70, 24"
+																		}
+																	},
+																	"CTextEdit": {
+																		"attributes": {
+																			"class": "CTextEdit",
+																			"custom-view-name": "SteamTextBox",
+																			"control-tag": "VoiceBitrate",
+																			"origin": "126, 0",
+																			"size": "44, 24"
+																		}
+																	},
+																	"CTextLabel": {
+																		"attributes": {
+																			"class": "CTextLabel",
+																			"custom-view-name": "SteamLabel",
+																			"title": "kbps",
+																			"font": "default",
+																			"font-color": "text",
+																			"text-alignment": "left",
+																			"transparent": "true",
+																			"origin": "175, 0",
+																			"size": "32, 24"
+																		}
+																	}
+																}
+															},
+															"CViewContainer": {
+																"attributes": {
+																	"class": "CViewContainer",
+																	"transparent": "true",
+																	"visible-when": "speex",
+																	"origin": "0, 0",
+																	"size": "209, 24"
+																},
+																"children": {
+																	"CTextLabel": {
+																		"attributes": {
+																			"class": "CTextLabel",
+																			"custom-view-name": "SteamLabel",
+																			"title": "Bitrate",
+																			"font": "default",
+																			"font-color": "text",
+																			"text-alignment": "left",
+																			"transparent": "true",
+																			"origin": "0, 0",
+																			"size": "48, 24"
+																		}
+																	},
+																	"COptionMenu": {
+																		"attributes": {
+																			"class": "COptionMenu",
+																			"custom-view-name": "SteamDropDown",
+																			"control-tag": "VoiceSpeexBitrate",
+																			"origin": "50, 0",
+																			"size": "130, 24"
+																		}
+																	}
+																}
+															},
+															"CTextLabel": {
+																"attributes": {
+																	"class": "CTextLabel",
+																	"custom-view-name": "SteamLabel",
+																	"title": "Loss",
+																	"font": "default",
+																	"font-color": "text",
+																	"text-alignment": "left",
+																	"transparent": "true",
+																	"origin": "0, 30",
+																	"size": "48, 24"
+																}
+															},
+															"CSlider": {
+																"attributes": {
+																	"class": "CSlider",
+																	"custom-view-name": "SteamSlider",
+																	"control-tag": "VoicePacketLoss",
+																	"wheel-inc-value": "0.01",
+																	"origin": "50, 30",
+																	"size": "70, 24"
+																}
+															},
+															"CTextEdit": {
+																"attributes": {
+																	"class": "CTextEdit",
+																	"custom-view-name": "SteamTextBox",
+																	"control-tag": "VoicePacketLoss",
+																	"origin": "126, 30",
+																	"size": "54, 24"
+																}
+															},
+															"CTextLabel": {
+																"attributes": {
+																	"class": "CTextLabel",
+																	"custom-view-name": "SteamLabel",
+																	"title": "%",
+																	"font": "default",
+																	"font-color": "text",
+																	"text-alignment": "left",
+																	"transparent": "true",
+																	"origin": "185, 30",
+																	"size": "22, 24"
+																}
+															},
+															"CViewContainer": {
+																"attributes": {
+																	"class": "CViewContainer",
+																	"transparent": "true",
+																	"visible-when": "celt",
+																	"origin": "0, 60",
+																	"size": "209, 24"
+																},
+																"children": {
+																	"CTextLabel": {
+																		"attributes": {
+																			"class": "CTextLabel",
+																			"custom-view-name": "SteamLabel",
+																			"title": "Rate",
+																			"font": "default",
+																			"font-color": "text",
+																			"text-alignment": "left",
+																			"transparent": "true",
+																			"origin": "0, 0",
+																			"size": "48, 24"
+																		}
+																	},
+																	"COptionMenu": {
+																		"attributes": {
+																			"class": "COptionMenu",
+																			"custom-view-name": "SteamDropDown",
+																			"control-tag": "VoiceRate",
+																			"origin": "50, 0",
+																			"size": "130, 24"
+																		}
+																	}
+																}
+															}
+														}
+													}
+												}
+											},
+											"CViewContainer": {
+												"attributes": {
+													"class": "CViewContainer",
+													"transparent": "true",
+													"origin": "0, 208",
+													"size": "315, 106"
+												},
+												"children": {
+													"CView": {
+														"attributes": {
+															"class": "CView",
+															"custom-view-name": "SteamDivider",
+															"origin": "8, 0",
+															"size": "299, 3"
+														}
+													},
+													"CView": {
+														"attributes": {
+															"class": "CView",
+															"custom-view-name": "SteamDragHandle",
+															"origin": "4, 12",
+															"size": "18, 24"
+														}
+													},
+													"CCheckBox": {
+														"attributes": {
+															"class": "CCheckBox",
+															"custom-view-name": "SteamCheckBox",
+															"control-tag": "GateOn",
+															"title": "Gate",
+															"origin": "22, 12",
+															"size": "84, 24"
+														}
+													},
+													"CViewContainer": {
+														"attributes": {
+															"class": "CViewContainer",
+															"transparent": "true",
+															"enabled-by": "gate",
+															"origin": "106, 12",
+															"size": "209, 84"
+														},
+														"children": {
+															"CTextLabel": {
+																"attributes": {
+																	"class": "CTextLabel",
+																	"custom-view-name": "SteamLabel",
+																	"title": "Level",
+																	"font": "default",
+																	"font-color": "text",
+																	"text-alignment": "left",
+																	"transparent": "true",
+																	"origin": "0, 0",
+																	"size": "48, 24"
+																}
+															},
+															"CSlider": {
+																"attributes": {
+																	"class": "CSlider",
+																	"custom-view-name": "SteamSlider",
+																	"control-tag": "GateThreshold",
+																	"wheel-inc-value": "0.01",
+																	"origin": "50, 0",
+																	"size": "70, 24"
+																}
+															},
+															"CTextEdit": {
+																"attributes": {
+																	"class": "CTextEdit",
+																	"custom-view-name": "SteamTextBox",
+																	"control-tag": "GateThreshold",
+																	"origin": "126, 0",
+																	"size": "54, 24"
+																}
+															},
+															"CTextLabel": {
+																"attributes": {
+																	"class": "CTextLabel",
+																	"custom-view-name": "SteamLabel",
+																	"title": "dB",
+																	"font": "default",
+																	"font-color": "text",
+																	"text-alignment": "left",
+																	"transparent": "true",
+																	"origin": "185, 0",
+																	"size": "22, 24"
+																}
+															},
+															"CTextLabel": {
+																"attributes": {
+																	"class": "CTextLabel",
+																	"custom-view-name": "SteamLabel",
+																	"title": "Attack",
+																	"font": "default",
+																	"font-color": "text",
+																	"text-alignment": "left",
+																	"transparent": "true",
+																	"origin": "0, 30",
+																	"size": "48, 24"
+																}
+															},
+															"CSlider": {
+																"attributes": {
+																	"class": "CSlider",
+																	"custom-view-name": "SteamSlider",
+																	"control-tag": "GateAttack",
+																	"wheel-inc-value": "0.010417",
+																	"origin": "50, 30",
+																	"size": "70, 24"
+																}
+															},
+															"CTextEdit": {
+																"attributes": {
+																	"class": "CTextEdit",
+																	"custom-view-name": "SteamTextBox",
+																	"control-tag": "GateAttack",
+																	"origin": "126, 30",
+																	"size": "54, 24"
+																}
+															},
+															"CTextLabel": {
+																"attributes": {
+																	"class": "CTextLabel",
+																	"custom-view-name": "SteamLabel",
+																	"title": "ms",
+																	"font": "default",
+																	"font-color": "text",
+																	"text-alignment": "left",
+																	"transparent": "true",
+																	"origin": "185, 30",
+																	"size": "22, 24"
+																}
+															},
+															"CTextLabel": {
+																"attributes": {
+																	"class": "CTextLabel",
+																	"custom-view-name": "SteamLabel",
+																	"title": "Release",
+																	"font": "default",
+																	"font-color": "text",
+																	"text-alignment": "left",
+																	"transparent": "true",
+																	"origin": "0, 60",
+																	"size": "48, 24"
+																}
+															},
+															"CSlider": {
+																"attributes": {
+																	"class": "CSlider",
+																	"custom-view-name": "SteamSlider",
+																	"control-tag": "GateRelease",
+																	"wheel-inc-value": "0.010417",
+																	"origin": "50, 60",
+																	"size": "70, 24"
+																}
+															},
+															"CTextEdit": {
+																"attributes": {
+																	"class": "CTextEdit",
+																	"custom-view-name": "SteamTextBox",
+																	"control-tag": "GateRelease",
+																	"origin": "126, 60",
+																	"size": "54, 24"
+																}
+															},
+															"CTextLabel": {
+																"attributes": {
+																	"class": "CTextLabel",
+																	"custom-view-name": "SteamLabel",
+																	"title": "ms",
+																	"font": "default",
+																	"font-color": "text",
+																	"text-alignment": "left",
+																	"transparent": "true",
+																	"origin": "185, 60",
+																	"size": "22, 24"
+																}
+															}
+														}
+													}
+												}
+											},
+											"CViewContainer": {
+												"attributes": {
+													"class": "CViewContainer",
+													"transparent": "true",
+													"origin": "0, 314",
+													"size": "315, 76"
+												},
+												"children": {
+													"CView": {
+														"attributes": {
+															"class": "CView",
+															"custom-view-name": "SteamDivider",
+															"origin": "8, 0",
+															"size": "299, 3"
+														}
+													},
+													"CView": {
+														"attributes": {
+															"class": "CView",
+															"custom-view-name": "SteamDragHandle",
+															"origin": "4, 12",
+															"size": "18, 24"
+														}
+													},
+													"CCheckBox": {
+														"attributes": {
+															"class": "CCheckBox",
+															"custom-view-name": "SteamCheckBox",
+															"control-tag": "DistortionOn",
+															"title": "Distortion",
+															"origin": "22, 12",
+															"size": "84, 24"
+														}
+													},
+													"CViewContainer": {
+														"attributes": {
+															"class": "CViewContainer",
+															"transparent": "true",
+															"enabled-by": "distortion",
+															"origin": "106, 12",
+															"size": "209, 54"
+														},
+														"children": {
+															"CTextLabel": {
+																"attributes": {
+																	"class": "CTextLabel",
+																	"custom-view-name": "SteamLabel",
+																	"title": "Drive",
+																	"font": "default",
+																	"font-color": "text",
+																	"text-alignment": "left",
+																	"transparent": "true",
+																	"origin": "0, 0",
+																	"size": "48, 24"
+																}
+															},
+															"CSlider": {
+																"attributes": {
+																	"class": "CSlider",
+																	"custom-view-name": "SteamSlider",
+																	"control-tag": "DistortionDrive",
+																	"wheel-inc-value": "0.010417",
+																	"origin": "50, 0",
+																	"size": "70, 24"
+																}
+															},
+															"CTextEdit": {
+																"attributes": {
+																	"class": "CTextEdit",
+																	"custom-view-name": "SteamTextBox",
+																	"control-tag": "DistortionDrive",
+																	"origin": "126, 0",
+																	"size": "54, 24"
+																}
+															},
+															"CTextLabel": {
+																"attributes": {
+																	"class": "CTextLabel",
+																	"custom-view-name": "SteamLabel",
+																	"title": "dB",
+																	"font": "default",
+																	"font-color": "text",
+																	"text-alignment": "left",
+																	"transparent": "true",
+																	"origin": "185, 0",
+																	"size": "22, 24"
+																}
+															},
+															"CTextLabel": {
+																"attributes": {
+																	"class": "CTextLabel",
+																	"custom-view-name": "SteamLabel",
+																	"title": "Mix",
+																	"font": "default",
+																	"font-color": "text",
+																	"text-alignment": "left",
+																	"transparent": "true",
+																	"origin": "0, 30",
+																	"size": "48, 24"
+																}
+															},
+															"CSlider": {
+																"attributes": {
+																	"class": "CSlider",
+																	"custom-view-name": "SteamSlider",
+																	"control-tag": "DistortionMix",
+																	"wheel-inc-value": "0.01",
+																	"origin": "50, 30",
+																	"size": "70, 24"
+																}
+															},
+															"CTextEdit": {
+																"attributes": {
+																	"class": "CTextEdit",
+																	"custom-view-name": "SteamTextBox",
+																	"control-tag": "DistortionMix",
+																	"origin": "126, 30",
+																	"size": "54, 24"
+																}
+															},
+															"CTextLabel": {
+																"attributes": {
+																	"class": "CTextLabel",
+																	"custom-view-name": "SteamLabel",
+																	"title": "%",
+																	"font": "default",
+																	"font-color": "text",
+																	"text-alignment": "left",
+																	"transparent": "true",
+																	"origin": "185, 30",
+																	"size": "22, 24"
+																}
+															}
+														}
+													}
+												}
+											},
+											"CViewContainer": {
+												"attributes": {
+													"class": "CViewContainer",
+													"transparent": "true",
+													"origin": "0, 390",
+													"size": "315, 76"
+												},
+												"children": {
+													"CView": {
+														"attributes": {
+															"class": "CView",
+															"custom-view-name": "SteamDivider",
+															"origin": "8, 0",
+															"size": "299, 3"
+														}
+													},
+													"CView": {
+														"attributes": {
+															"class": "CView",
+															"custom-view-name": "SteamDragHandle",
+															"origin": "4, 12",
+															"size": "18, 24"
+														}
+													},
+													"CCheckBox": {
+														"attributes": {
+															"class": "CCheckBox",
+															"custom-view-name": "SteamCheckBox",
+															"control-tag": "PitchOn",
+															"title": "Pitch",
+															"origin": "22, 12",
+															"size": "84, 24"
+														}
+													},
+													"CViewContainer": {
+														"attributes": {
+															"class": "CViewContainer",
+															"transparent": "true",
+															"enabled-by": "pitch",
+															"origin": "106, 12",
+															"size": "209, 54"
+														},
+														"children": {
+															"CTextLabel": {
+																"attributes": {
+																	"class": "CTextLabel",
+																	"custom-view-name": "SteamLabel",
+																	"title": "Shift",
+																	"font": "default",
+																	"font-color": "text",
+																	"text-alignment": "left",
+																	"transparent": "true",
+																	"origin": "0, 0",
+																	"size": "48, 24"
+																}
+															},
+															"CSlider": {
+																"attributes": {
+																	"class": "CSlider",
+																	"custom-view-name": "SteamSlider",
+																	"control-tag": "PitchShift",
+																	"wheel-inc-value": "0.020833",
+																	"draw-value-from-center": "true",
+																	"origin": "50, 0",
+																	"size": "70, 24"
+																}
+															},
+															"CTextEdit": {
+																"attributes": {
+																	"class": "CTextEdit",
+																	"custom-view-name": "SteamTextBox",
+																	"control-tag": "PitchShift",
+																	"origin": "126, 0",
+																	"size": "54, 24"
+																}
+															},
+															"CTextLabel": {
+																"attributes": {
+																	"class": "CTextLabel",
+																	"custom-view-name": "SteamLabel",
+																	"title": "st",
+																	"font": "default",
+																	"font-color": "text",
+																	"text-alignment": "left",
+																	"transparent": "true",
+																	"origin": "185, 0",
+																	"size": "22, 24"
+																}
+															},
+															"CTextLabel": {
+																"attributes": {
+																	"class": "CTextLabel",
+																	"custom-view-name": "SteamLabel",
+																	"title": "Slice",
+																	"font": "default",
+																	"font-color": "text",
+																	"text-alignment": "left",
+																	"transparent": "true",
+																	"origin": "0, 30",
+																	"size": "48, 24"
+																}
+															},
+															"CSlider": {
+																"attributes": {
+																	"class": "CSlider",
+																	"custom-view-name": "SteamSlider",
+																	"control-tag": "PitchSlice",
+																	"wheel-inc-value": "0.016667",
+																	"origin": "50, 30",
+																	"size": "70, 24"
+																}
+															},
+															"CTextEdit": {
+																"attributes": {
+																	"class": "CTextEdit",
+																	"custom-view-name": "SteamTextBox",
+																	"control-tag": "PitchSlice",
+																	"origin": "126, 30",
+																	"size": "54, 24"
+																}
+															},
+															"CTextLabel": {
+																"attributes": {
+																	"class": "CTextLabel",
+																	"custom-view-name": "SteamLabel",
+																	"title": "ms",
+																	"font": "default",
+																	"font-color": "text",
+																	"text-alignment": "left",
+																	"transparent": "true",
+																	"origin": "185, 30",
+																	"size": "22, 24"
+																}
+															}
+														}
+													}
+												}
+											},
+											"CViewContainer": {
+												"attributes": {
+													"class": "CViewContainer",
+													"transparent": "true",
+													"origin": "0, 466",
+													"size": "315, 106"
+												},
+												"children": {
+													"CView": {
+														"attributes": {
+															"class": "CView",
+															"custom-view-name": "SteamDivider",
+															"origin": "8, 0",
+															"size": "299, 3"
+														}
+													},
+													"CView": {
+														"attributes": {
+															"class": "CView",
+															"custom-view-name": "SteamDragHandle",
+															"origin": "4, 12",
+															"size": "18, 24"
+														}
+													},
+													"CCheckBox": {
+														"attributes": {
+															"class": "CCheckBox",
+															"custom-view-name": "SteamCheckBox",
+															"control-tag": "FilterOn",
+															"title": "Filter",
+															"origin": "22, 12",
+															"size": "84, 24"
+														}
+													},
+													"CViewContainer": {
+														"attributes": {
+															"class": "CViewContainer",
+															"transparent": "true",
+															"enabled-by": "filter",
+															"origin": "106, 12",
+															"size": "209, 84"
+														},
+														"children": {
+															"CTextLabel": {
+																"attributes": {
+																	"class": "CTextLabel",
+																	"custom-view-name": "SteamLabel",
+																	"title": "Type",
+																	"font": "default",
+																	"font-color": "text",
+																	"text-alignment": "left",
+																	"transparent": "true",
+																	"origin": "0, 0",
+																	"size": "48, 24"
+																}
+															},
+															"COptionMenu": {
+																"attributes": {
+																	"class": "COptionMenu",
+																	"custom-view-name": "SteamDropDown",
+																	"control-tag": "FilterType",
+																	"origin": "50, 0",
+																	"size": "130, 24"
+																}
+															},
+															"CTextLabel": {
+																"attributes": {
+																	"class": "CTextLabel",
+																	"custom-view-name": "SteamLabel",
+																	"title": "Cutoff",
+																	"font": "default",
+																	"font-color": "text",
+																	"text-alignment": "left",
+																	"transparent": "true",
+																	"origin": "0, 30",
+																	"size": "48, 24"
+																}
+															},
+															"CSlider": {
+																"attributes": {
+																	"class": "CSlider",
+																	"custom-view-name": "SteamSlider",
+																	"control-tag": "FilterCutoff",
+																	"wheel-inc-value": "0.010417",
+																	"origin": "50, 30",
+																	"size": "70, 24"
+																}
+															},
+															"CTextEdit": {
+																"attributes": {
+																	"class": "CTextEdit",
+																	"custom-view-name": "SteamTextBox",
+																	"control-tag": "FilterCutoff",
+																	"origin": "126, 30",
+																	"size": "54, 24"
+																}
+															},
+															"CTextLabel": {
+																"attributes": {
+																	"class": "CTextLabel",
+																	"custom-view-name": "SteamLabel",
+																	"title": "Hz",
+																	"font": "default",
+																	"font-color": "text",
+																	"text-alignment": "left",
+																	"transparent": "true",
+																	"origin": "185, 30",
+																	"size": "22, 24"
+																}
+															},
+															"CTextLabel": {
+																"attributes": {
+																	"class": "CTextLabel",
+																	"custom-view-name": "SteamLabel",
+																	"title": "Slope",
+																	"font": "default",
+																	"font-color": "text",
+																	"text-alignment": "left",
+																	"transparent": "true",
+																	"origin": "0, 60",
+																	"size": "48, 24"
+																}
+															},
+															"COptionMenu": {
+																"attributes": {
+																	"class": "COptionMenu",
+																	"custom-view-name": "SteamDropDown",
+																	"control-tag": "FilterSlope",
+																	"origin": "50, 60",
+																	"size": "130, 24"
+																}
+															}
+														}
+													}
+												}
+											},
+											"CViewContainer": {
+												"attributes": {
+													"class": "CViewContainer",
+													"transparent": "true",
+													"origin": "0, 572",
+													"size": "315, 76"
+												},
+												"children": {
+													"CView": {
+														"attributes": {
+															"class": "CView",
+															"custom-view-name": "SteamDivider",
+															"origin": "8, 0",
+															"size": "299, 3"
+														}
+													},
+													"CView": {
+														"attributes": {
+															"class": "CView",
+															"custom-view-name": "SteamDragHandle",
+															"origin": "4, 12",
+															"size": "18, 24"
+														}
+													},
+													"CCheckBox": {
+														"attributes": {
+															"class": "CCheckBox",
+															"custom-view-name": "SteamCheckBox",
+															"control-tag": "ChorusOn",
+															"title": "Chorus",
+															"origin": "22, 12",
+															"size": "84, 24"
+														}
+													},
+													"CViewContainer": {
+														"attributes": {
+															"class": "CViewContainer",
+															"transparent": "true",
+															"enabled-by": "chorus",
+															"origin": "106, 12",
+															"size": "209, 54"
+														},
+														"children": {
+															"CTextLabel": {
+																"attributes": {
+																	"class": "CTextLabel",
+																	"custom-view-name": "SteamLabel",
+																	"title": "Rate",
+																	"font": "default",
+																	"font-color": "text",
+																	"text-alignment": "left",
+																	"transparent": "true",
+																	"origin": "0, 0",
+																	"size": "48, 24"
+																}
+															},
+															"CSlider": {
+																"attributes": {
+																	"class": "CSlider",
+																	"custom-view-name": "SteamSlider",
+																	"control-tag": "ChorusRate",
+																	"wheel-inc-value": "0.012658",
+																	"origin": "50, 0",
+																	"size": "70, 24"
+																}
+															},
+															"CTextEdit": {
+																"attributes": {
+																	"class": "CTextEdit",
+																	"custom-view-name": "SteamTextBox",
+																	"control-tag": "ChorusRate",
+																	"origin": "126, 0",
+																	"size": "54, 24"
+																}
+															},
+															"CTextLabel": {
+																"attributes": {
+																	"class": "CTextLabel",
+																	"custom-view-name": "SteamLabel",
+																	"title": "Hz",
+																	"font": "default",
+																	"font-color": "text",
+																	"text-alignment": "left",
+																	"transparent": "true",
+																	"origin": "185, 0",
+																	"size": "22, 24"
+																}
+															},
+															"CTextLabel": {
+																"attributes": {
+																	"class": "CTextLabel",
+																	"custom-view-name": "SteamLabel",
+																	"title": "Mix",
+																	"font": "default",
+																	"font-color": "text",
+																	"text-alignment": "left",
+																	"transparent": "true",
+																	"origin": "0, 30",
+																	"size": "48, 24"
+																}
+															},
+															"CSlider": {
+																"attributes": {
+																	"class": "CSlider",
+																	"custom-view-name": "SteamSlider",
+																	"control-tag": "ChorusMix",
+																	"wheel-inc-value": "0.01",
+																	"origin": "50, 30",
+																	"size": "70, 24"
+																}
+															},
+															"CTextEdit": {
+																"attributes": {
+																	"class": "CTextEdit",
+																	"custom-view-name": "SteamTextBox",
+																	"control-tag": "ChorusMix",
+																	"origin": "126, 30",
+																	"size": "54, 24"
+																}
+															},
+															"CTextLabel": {
+																"attributes": {
+																	"class": "CTextLabel",
+																	"custom-view-name": "SteamLabel",
+																	"title": "%",
+																	"font": "default",
+																	"font-color": "text",
+																	"text-alignment": "left",
+																	"transparent": "true",
+																	"origin": "185, 30",
+																	"size": "22, 24"
+																}
+															}
+														}
+													}
+												}
+											},
+											"CViewContainer": {
+												"attributes": {
+													"class": "CViewContainer",
+													"transparent": "true",
+													"origin": "0, 648",
+													"size": "315, 106"
+												},
+												"children": {
+													"CView": {
+														"attributes": {
+															"class": "CView",
+															"custom-view-name": "SteamDivider",
+															"origin": "8, 0",
+															"size": "299, 3"
+														}
+													},
+													"CView": {
+														"attributes": {
+															"class": "CView",
+															"custom-view-name": "SteamDragHandle",
+															"origin": "4, 12",
+															"size": "18, 24"
+														}
+													},
+													"CCheckBox": {
+														"attributes": {
+															"class": "CCheckBox",
+															"custom-view-name": "SteamCheckBox",
+															"control-tag": "TremoloOn",
+															"title": "Tremolo",
+															"origin": "22, 12",
+															"size": "84, 24"
+														}
+													},
+													"CViewContainer": {
+														"attributes": {
+															"class": "CViewContainer",
+															"transparent": "true",
+															"enabled-by": "tremolo",
+															"origin": "106, 12",
+															"size": "209, 84"
+														},
+														"children": {
+															"CTextLabel": {
+																"attributes": {
+																	"class": "CTextLabel",
+																	"custom-view-name": "SteamLabel",
+																	"title": "Wave",
+																	"font": "default",
+																	"font-color": "text",
+																	"text-alignment": "left",
+																	"transparent": "true",
+																	"origin": "0, 0",
+																	"size": "48, 24"
+																}
+															},
+															"COptionMenu": {
+																"attributes": {
+																	"class": "COptionMenu",
+																	"custom-view-name": "SteamDropDown",
+																	"control-tag": "TremoloWave",
+																	"origin": "50, 0",
+																	"size": "130, 24"
+																}
+															},
+															"CTextLabel": {
+																"attributes": {
+																	"class": "CTextLabel",
+																	"custom-view-name": "SteamLabel",
+																	"title": "Rate",
+																	"font": "default",
+																	"font-color": "text",
+																	"text-alignment": "left",
+																	"transparent": "true",
+																	"origin": "0, 30",
+																	"size": "48, 24"
+																}
+															},
+															"CSlider": {
+																"attributes": {
+																	"class": "CSlider",
+																	"custom-view-name": "SteamSlider",
+																	"control-tag": "TremoloRate",
+																	"wheel-inc-value": "0.010417",
+																	"origin": "50, 30",
+																	"size": "70, 24"
+																}
+															},
+															"CTextEdit": {
+																"attributes": {
+																	"class": "CTextEdit",
+																	"custom-view-name": "SteamTextBox",
+																	"control-tag": "TremoloRate",
+																	"origin": "126, 30",
+																	"size": "54, 24"
+																}
+															},
+															"CTextLabel": {
+																"attributes": {
+																	"class": "CTextLabel",
+																	"custom-view-name": "SteamLabel",
+																	"title": "Hz",
+																	"font": "default",
+																	"font-color": "text",
+																	"text-alignment": "left",
+																	"transparent": "true",
+																	"origin": "185, 30",
+																	"size": "22, 24"
+																}
+															},
+															"CTextLabel": {
+																"attributes": {
+																	"class": "CTextLabel",
+																	"custom-view-name": "SteamLabel",
+																	"title": "Depth",
+																	"font": "default",
+																	"font-color": "text",
+																	"text-alignment": "left",
+																	"transparent": "true",
+																	"origin": "0, 60",
+																	"size": "48, 24"
+																}
+															},
+															"CSlider": {
+																"attributes": {
+																	"class": "CSlider",
+																	"custom-view-name": "SteamSlider",
+																	"control-tag": "TremoloDepth",
+																	"wheel-inc-value": "0.01",
+																	"origin": "50, 60",
+																	"size": "70, 24"
+																}
+															},
+															"CTextEdit": {
+																"attributes": {
+																	"class": "CTextEdit",
+																	"custom-view-name": "SteamTextBox",
+																	"control-tag": "TremoloDepth",
+																	"origin": "126, 60",
+																	"size": "54, 24"
+																}
+															},
+															"CTextLabel": {
+																"attributes": {
+																	"class": "CTextLabel",
+																	"custom-view-name": "SteamLabel",
+																	"title": "%",
+																	"font": "default",
+																	"font-color": "text",
+																	"text-alignment": "left",
+																	"transparent": "true",
+																	"origin": "185, 60",
+																	"size": "22, 24"
+																}
+															}
+														}
+													}
+												}
+											},
+											"CViewContainer": {
+												"attributes": {
+													"class": "CViewContainer",
+													"transparent": "true",
+													"origin": "0, 754",
+													"size": "315, 76"
+												},
+												"children": {
+													"CView": {
+														"attributes": {
+															"class": "CView",
+															"custom-view-name": "SteamDivider",
+															"origin": "8, 0",
+															"size": "299, 3"
+														}
+													},
+													"CView": {
+														"attributes": {
+															"class": "CView",
+															"custom-view-name": "SteamDragHandle",
+															"origin": "4, 12",
+															"size": "18, 24"
+														}
+													},
+													"CCheckBox": {
+														"attributes": {
+															"class": "CCheckBox",
+															"custom-view-name": "SteamCheckBox",
+															"control-tag": "DiffuseOn",
+															"title": "Diffuse",
+															"origin": "22, 12",
+															"size": "84, 24"
+														}
+													},
+													"CViewContainer": {
+														"attributes": {
+															"class": "CViewContainer",
+															"transparent": "true",
+															"enabled-by": "diffuse",
+															"origin": "106, 12",
+															"size": "209, 54"
+														},
+														"children": {
+															"CTextLabel": {
+																"attributes": {
+																	"class": "CTextLabel",
+																	"custom-view-name": "SteamLabel",
+																	"title": "Size",
+																	"font": "default",
+																	"font-color": "text",
+																	"text-alignment": "left",
+																	"transparent": "true",
+																	"origin": "0, 0",
+																	"size": "48, 24"
+																}
+															},
+															"CSlider": {
+																"attributes": {
+																	"class": "CSlider",
+																	"custom-view-name": "SteamSlider",
+																	"control-tag": "DiffuseSize",
+																	"wheel-inc-value": "0.010526",
+																	"origin": "50, 0",
+																	"size": "70, 24"
+																}
+															},
+															"CTextEdit": {
+																"attributes": {
+																	"class": "CTextEdit",
+																	"custom-view-name": "SteamTextBox",
+																	"control-tag": "DiffuseSize",
+																	"origin": "126, 0",
+																	"size": "54, 24"
+																}
+															},
+															"CTextLabel": {
+																"attributes": {
+																	"class": "CTextLabel",
+																	"custom-view-name": "SteamLabel",
+																	"title": "%",
+																	"font": "default",
+																	"font-color": "text",
+																	"text-alignment": "left",
+																	"transparent": "true",
+																	"origin": "185, 0",
+																	"size": "22, 24"
+																}
+															},
+															"CTextLabel": {
+																"attributes": {
+																	"class": "CTextLabel",
+																	"custom-view-name": "SteamLabel",
+																	"title": "Mix",
+																	"font": "default",
+																	"font-color": "text",
+																	"text-alignment": "left",
+																	"transparent": "true",
+																	"origin": "0, 30",
+																	"size": "48, 24"
+																}
+															},
+															"CSlider": {
+																"attributes": {
+																	"class": "CSlider",
+																	"custom-view-name": "SteamSlider",
+																	"control-tag": "DiffuseMix",
+																	"wheel-inc-value": "0.01",
+																	"origin": "50, 30",
+																	"size": "70, 24"
+																}
+															},
+															"CTextEdit": {
+																"attributes": {
+																	"class": "CTextEdit",
+																	"custom-view-name": "SteamTextBox",
+																	"control-tag": "DiffuseMix",
+																	"origin": "126, 30",
+																	"size": "54, 24"
+																}
+															},
+															"CTextLabel": {
+																"attributes": {
+																	"class": "CTextLabel",
+																	"custom-view-name": "SteamLabel",
+																	"title": "%",
+																	"font": "default",
+																	"font-color": "text",
+																	"text-alignment": "left",
+																	"transparent": "true",
+																	"origin": "185, 30",
+																	"size": "22, 24"
+																}
+															}
+														}
+													}
+												}
+											},
+											"CViewContainer": {
+												"attributes": {
+													"class": "CViewContainer",
+													"transparent": "true",
+													"origin": "0, 830",
+													"size": "315, 136"
+												},
+												"children": {
+													"CView": {
+														"attributes": {
+															"class": "CView",
+															"custom-view-name": "SteamDivider",
+															"origin": "8, 0",
+															"size": "299, 3"
+														}
+													},
+													"CView": {
+														"attributes": {
+															"class": "CView",
+															"custom-view-name": "SteamDragHandle",
+															"origin": "4, 12",
+															"size": "18, 24"
+														}
+													},
+													"CCheckBox": {
+														"attributes": {
+															"class": "CCheckBox",
+															"custom-view-name": "SteamCheckBox",
+															"control-tag": "ReverbOn",
+															"title": "Reverb",
+															"origin": "22, 12",
+															"size": "84, 24"
+														}
+													},
+													"CViewContainer": {
+														"attributes": {
+															"class": "CViewContainer",
+															"transparent": "true",
+															"enabled-by": "reverb",
+															"origin": "106, 12",
+															"size": "209, 114"
+														},
+														"children": {
+															"CTextLabel": {
+																"attributes": {
+																	"class": "CTextLabel",
+																	"custom-view-name": "SteamLabel",
+																	"title": "Size",
+																	"font": "default",
+																	"font-color": "text",
+																	"text-alignment": "left",
+																	"transparent": "true",
+																	"origin": "0, 0",
+																	"size": "48, 24"
+																}
+															},
+															"CSlider": {
+																"attributes": {
+																	"class": "CSlider",
+																	"custom-view-name": "SteamSlider",
+																	"control-tag": "ReverbSize",
+																	"wheel-inc-value": "0.017857",
+																	"origin": "50, 0",
+																	"size": "70, 24"
+																}
+															},
+															"CTextEdit": {
+																"attributes": {
+																	"class": "CTextEdit",
+																	"custom-view-name": "SteamTextBox",
+																	"control-tag": "ReverbSize",
+																	"origin": "126, 0",
+																	"size": "54, 24"
+																}
+															},
+															"CTextLabel": {
+																"attributes": {
+																	"class": "CTextLabel",
+																	"custom-view-name": "SteamLabel",
+																	"title": "ms",
+																	"font": "default",
+																	"font-color": "text",
+																	"text-alignment": "left",
+																	"transparent": "true",
+																	"origin": "185, 0",
+																	"size": "22, 24"
+																}
+															},
+															"CTextLabel": {
+																"attributes": {
+																	"class": "CTextLabel",
+																	"custom-view-name": "SteamLabel",
+																	"title": "Decay",
+																	"font": "default",
+																	"font-color": "text",
+																	"text-alignment": "left",
+																	"transparent": "true",
+																	"origin": "0, 30",
+																	"size": "48, 24"
+																}
+															},
+															"CSlider": {
+																"attributes": {
+																	"class": "CSlider",
+																	"custom-view-name": "SteamSlider",
+																	"control-tag": "ReverbDecay",
+																	"wheel-inc-value": "0.010309",
+																	"origin": "50, 30",
+																	"size": "70, 24"
+																}
+															},
+															"CTextEdit": {
+																"attributes": {
+																	"class": "CTextEdit",
+																	"custom-view-name": "SteamTextBox",
+																	"control-tag": "ReverbDecay",
+																	"origin": "126, 30",
+																	"size": "54, 24"
+																}
+															},
+															"CTextLabel": {
+																"attributes": {
+																	"class": "CTextLabel",
+																	"custom-view-name": "SteamLabel",
+																	"title": "%",
+																	"font": "default",
+																	"font-color": "text",
+																	"text-alignment": "left",
+																	"transparent": "true",
+																	"origin": "185, 30",
+																	"size": "22, 24"
+																}
+															},
+															"CTextLabel": {
+																"attributes": {
+																	"class": "CTextLabel",
+																	"custom-view-name": "SteamLabel",
+																	"title": "Tone",
+																	"font": "default",
+																	"font-color": "text",
+																	"text-alignment": "left",
+																	"transparent": "true",
+																	"origin": "0, 60",
+																	"size": "48, 24"
+																}
+															},
+															"CSlider": {
+																"attributes": {
+																	"class": "CSlider",
+																	"custom-view-name": "SteamSlider",
+																	"control-tag": "ReverbTone",
+																	"wheel-inc-value": "0.01",
+																	"origin": "50, 60",
+																	"size": "70, 24"
+																}
+															},
+															"CTextEdit": {
+																"attributes": {
+																	"class": "CTextEdit",
+																	"custom-view-name": "SteamTextBox",
+																	"control-tag": "ReverbTone",
+																	"origin": "126, 60",
+																	"size": "54, 24"
+																}
+															},
+															"CTextLabel": {
+																"attributes": {
+																	"class": "CTextLabel",
+																	"custom-view-name": "SteamLabel",
+																	"title": "Hz",
+																	"font": "default",
+																	"font-color": "text",
+																	"text-alignment": "left",
+																	"transparent": "true",
+																	"origin": "185, 60",
+																	"size": "22, 24"
+																}
+															},
+															"CTextLabel": {
+																"attributes": {
+																	"class": "CTextLabel",
+																	"custom-view-name": "SteamLabel",
+																	"title": "Mix",
+																	"font": "default",
+																	"font-color": "text",
+																	"text-alignment": "left",
+																	"transparent": "true",
+																	"origin": "0, 90",
+																	"size": "48, 24"
+																}
+															},
+															"CSlider": {
+																"attributes": {
+																	"class": "CSlider",
+																	"custom-view-name": "SteamSlider",
+																	"control-tag": "ReverbMix",
+																	"wheel-inc-value": "0.01",
+																	"origin": "50, 90",
+																	"size": "70, 24"
+																}
+															},
+															"CTextEdit": {
+																"attributes": {
+																	"class": "CTextEdit",
+																	"custom-view-name": "SteamTextBox",
+																	"control-tag": "ReverbMix",
+																	"origin": "126, 90",
+																	"size": "54, 24"
+																}
+															},
+															"CTextLabel": {
+																"attributes": {
+																	"class": "CTextLabel",
+																	"custom-view-name": "SteamLabel",
+																	"title": "%",
+																	"font": "default",
+																	"font-color": "text",
+																	"text-alignment": "left",
+																	"transparent": "true",
+																	"origin": "185, 90",
+																	"size": "22, 24"
+																}
+															}
+														}
+													}
+												}
+											},
+											"CViewContainer": {
+												"attributes": {
+													"class": "CViewContainer",
+													"transparent": "true",
+													"origin": "0, 966",
+													"size": "315, 46"
+												},
+												"children": {
+													"CView": {
+														"attributes": {
+															"class": "CView",
+															"custom-view-name": "SteamDivider",
+															"origin": "8, 0",
+															"size": "299, 3"
+														}
+													},
+													"CView": {
+														"attributes": {
+															"class": "CView",
+															"custom-view-name": "SteamDragHandle",
+															"origin": "4, 12",
+															"size": "18, 24"
+														}
+													},
+													"CViewContainer": {
+														"attributes": {
+															"class": "CViewContainer",
+															"transparent": "true",
+															"enabled-by": "preset",
+															"origin": "41, 12",
+															"size": "274, 24"
+														},
+														"children": {
+															"CTextLabel": {
+																"attributes": {
+																	"class": "CTextLabel",
+																	"custom-view-name": "SteamLabel",
+																	"title": "Preset",
+																	"font": "default",
+																	"font-color": "text",
+																	"text-alignment": "left",
+																	"transparent": "true",
+																	"origin": "0, 0",
+																	"size": "60, 24"
+																}
+															},
+															"CTextLabel": {
+																"attributes": {
+																	"class": "CTextLabel",
+																	"custom-view-name": "SteamLabel",
+																	"title": "",
+																	"font": "default",
+																	"font-color": "text",
+																	"text-alignment": "left",
+																	"transparent": "true",
+																	"preset-name": "true",
+																	"origin": "65, 0",
+																	"size": "209, 24"
+																}
+															}
+														}
+													}
+												}
+											},
+											"CViewContainer": {
+												"attributes": {
+													"class": "CViewContainer",
+													"transparent": "true",
+													"origin": "0, 1012",
+													"size": "315, 46"
+												},
+												"children": {
+													"CView": {
+														"attributes": {
+															"class": "CView",
+															"custom-view-name": "SteamDivider",
+															"origin": "8, 0",
+															"size": "299, 3"
+														}
+													},
+													"CView": {
+														"attributes": {
+															"class": "CView",
+															"custom-view-name": "SteamDragHandle",
+															"origin": "4, 12",
+															"size": "18, 24"
+														}
+													},
+													"CViewContainer": {
+														"attributes": {
+															"class": "CViewContainer",
+															"transparent": "true",
+															"enabled-by": "delay",
+															"origin": "41, 12",
+															"size": "274, 24"
+														},
+														"children": {
+															"CTextLabel": {
+																"attributes": {
+																	"class": "CTextLabel",
+																	"custom-view-name": "SteamLabel",
+																	"title": "Delay",
+																	"font": "default",
+																	"font-color": "text",
+																	"text-alignment": "left",
+																	"transparent": "true",
+																	"origin": "0, 0",
+																	"size": "60, 24"
+																}
+															},
+															"CTextLabel": {
+																"attributes": {
+																	"class": "CTextLabel",
+																	"custom-view-name": "SteamLabel",
+																	"title": "",
+																	"font": "default",
+																	"font-color": "text",
+																	"text-alignment": "left",
+																	"transparent": "true",
+																	"delay-name": "true",
+																	"origin": "65, 0",
+																	"size": "209, 24"
+																}
+															}
+														}
+													}
+												}
+											}
+										}
+									}
+								}
+							},
+							"CView": {
+								"attributes": {
+									"class": "CView",
+									"custom-view-name": "SteamDarkBox",
+									"origin": "346, 3",
+									"size": "624, 148"
+								}
+							},
+							"CView": {
+								"attributes": {
+									"class": "CView",
+									"custom-view-name": "SteamLightBox",
+									"origin": "346, 161",
+									"size": "624, 214"
+								}
+							},
+							"CView": {
+								"attributes": {
+									"class": "CView",
+									"custom-view-name": "SteamLightBox",
+									"origin": "346, 385",
+									"size": "624, 80"
+								}
+							},
+							"CTextLabel": {
+								"attributes": {
+									"class": "CTextLabel",
+									"custom-view-name": "SteamLabel",
+									"title": "Preset",
+									"font": "default",
+									"font-color": "text",
+									"text-alignment": "left",
+									"transparent": "true",
+									"origin": "354, 13",
+									"size": "70, 24"
+								}
+							},
+							"COptionMenu": {
+								"attributes": {
+									"class": "COptionMenu",
+									"custom-view-name": "SteamDropDown",
+									"preset-menu": "true",
+									"origin": "428, 13",
+									"size": "416, 24"
+								}
+							},
+							"CTextButton": {
+								"attributes": {
+									"class": "CTextButton",
+									"custom-view-name": "SteamButton",
+									"action": "open-games",
+									"title": "Games",
+									"kick-style": "true",
+									"tooltip": "Shows which games the plugin can use, and which ones you have.",
+									"origin": "850, 13",
+									"size": "50, 24"
+								}
+							},
+							"CTextButton": {
+								"attributes": {
+									"class": "CTextButton",
+									"custom-view-name": "SteamArrow",
+									"action": "previous-preset",
+									"title": "\uf033",
+									"kick-style": "true",
+									"origin": "908, 13",
+									"size": "24, 24"
+								}
+							},
+							"CTextButton": {
+								"attributes": {
+									"class": "CTextButton",
+									"custom-view-name": "SteamArrow",
+									"action": "next-preset",
+									"title": "\uf034",
+									"kick-style": "true",
+									"origin": "936, 13",
+									"size": "24, 24"
+								}
+							},
+							"CTextLabel": {
+								"attributes": {
+									"class": "CTextLabel",
+									"custom-view-name": "SteamLabel",
+									"title": "Input",
+									"font": "default",
+									"font-color": "text",
+									"text-alignment": "left",
+									"transparent": "true",
+									"origin": "354, 49",
+									"size": "78, 24"
+								}
+							},
+							"CSlider": {
+								"attributes": {
+									"class": "CSlider",
+									"custom-view-name": "SteamSlider",
+									"control-tag": "InputGain",
+									"wheel-inc-value": "0.010417",
+									"draw-value-from-center": "true",
+									"origin": "428, 49",
+									"size": "430, 24"
+								}
+							},
+							"CTextEdit": {
+								"attributes": {
+									"class": "CTextEdit",
+									"custom-view-name": "SteamTextBox",
+									"control-tag": "InputGain",
+									"origin": "868, 49",
+									"size": "64, 24"
+								}
+							},
+							"CTextLabel": {
+								"attributes": {
+									"class": "CTextLabel",
+									"custom-view-name": "SteamLabel",
+									"title": "dB",
+									"font": "default",
+									"font-color": "text",
+									"text-alignment": "left",
+									"transparent": "true",
+									"origin": "937, 49",
+									"size": "24, 24"
+								}
+							},
+							"CTextLabel": {
+								"attributes": {
+									"class": "CTextLabel",
+									"custom-view-name": "SteamLabel",
+									"title": "Mix",
+									"font": "default",
+									"font-color": "text",
+									"text-alignment": "left",
+									"transparent": "true",
+									"origin": "354, 83",
+									"size": "78, 24"
+								}
+							},
+							"CSlider": {
+								"attributes": {
+									"class": "CSlider",
+									"custom-view-name": "SteamSlider",
+									"control-tag": "Mix",
+									"wheel-inc-value": "0.01",
+									"origin": "428, 83",
+									"size": "160, 24"
+								}
+							},
+							"CTextEdit": {
+								"attributes": {
+									"class": "CTextEdit",
+									"custom-view-name": "SteamTextBox",
+									"control-tag": "Mix",
+									"origin": "596, 83",
+									"size": "54, 24"
+								}
+							},
+							"CTextLabel": {
+								"attributes": {
+									"class": "CTextLabel",
+									"custom-view-name": "SteamLabel",
+									"title": "%",
+									"font": "default",
+									"font-color": "text",
+									"text-alignment": "left",
+									"transparent": "true",
+									"origin": "655, 83",
+									"size": "24, 24"
+								}
+							},
+							"CTextLabel": {
+								"attributes": {
+									"class": "CTextLabel",
+									"custom-view-name": "SteamLabel",
+									"title": "Seed",
+									"font": "default",
+									"font-color": "text",
+									"text-alignment": "left",
+									"transparent": "true",
+									"origin": "688, 83",
+									"size": "32, 24"
+								}
+							},
+							"CSlider": {
+								"attributes": {
+									"class": "CSlider",
+									"custom-view-name": "SteamSlider",
+									"control-tag": "Seed",
+									"wheel-inc-value": "0.001001",
+									"origin": "722, 83",
+									"size": "136, 24"
+								}
+							},
+							"CTextEdit": {
+								"attributes": {
+									"class": "CTextEdit",
+									"custom-view-name": "SteamTextBox",
+									"control-tag": "Seed",
+									"origin": "868, 83",
+									"size": "64, 24"
+								}
+							},
+							"CTextLabel": {
+								"attributes": {
+									"class": "CTextLabel",
+									"custom-view-name": "SteamLabel",
+									"title": "Output",
+									"font": "default",
+									"font-color": "text",
+									"text-alignment": "left",
+									"transparent": "true",
+									"origin": "354, 117",
+									"size": "78, 24"
+								}
+							},
+							"CSlider": {
+								"attributes": {
+									"class": "CSlider",
+									"custom-view-name": "SteamSlider",
+									"control-tag": "OutputGain",
+									"wheel-inc-value": "0.006944",
+									"origin": "428, 117",
+									"size": "430, 24"
+								}
+							},
+							"CTextEdit": {
+								"attributes": {
+									"class": "CTextEdit",
+									"custom-view-name": "SteamTextBox",
+									"control-tag": "OutputGain",
+									"origin": "868, 117",
+									"size": "64, 24"
+								}
+							},
+							"CTextLabel": {
+								"attributes": {
+									"class": "CTextLabel",
+									"custom-view-name": "SteamLabel",
+									"title": "dB",
+									"font": "default",
+									"font-color": "text",
+									"text-alignment": "left",
+									"transparent": "true",
+									"origin": "937, 117",
+									"size": "24, 24"
+								}
+							},
+							"CViewContainer": {
+								"attributes": {
+									"class": "CViewContainer",
+									"transparent": "true",
+									"enabled-by": "delay",
+									"origin": "354, 171",
+									"size": "614, 194"
+								},
+								"children": {
+									"CViewContainer": {
+										"attributes": {
+											"class": "CViewContainer",
+											"transparent": "true",
+											"visible-when": "standard",
+											"origin": "334, 0",
+											"size": "272, 24"
+										},
+										"children": {
+											"CTextLabel": {
+												"attributes": {
+													"class": "CTextLabel",
+													"custom-view-name": "SteamLabel",
+													"title": "Pan",
+													"font": "default",
+													"font-color": "text",
+													"text-alignment": "left",
+													"transparent": "true",
+													"origin": "0, 0",
+													"size": "32, 24"
+												}
+											},
+											"CSlider": {
+												"attributes": {
+													"class": "CSlider",
+													"custom-view-name": "SteamSlider",
+													"control-tag": "DelayPan",
+													"wheel-inc-value": "0.025",
+													"draw-value-from-center": "true",
+													"origin": "34, 0",
+													"size": "136, 24"
+												}
+											},
+											"CTextEdit": {
+												"attributes": {
+													"class": "CTextEdit",
+													"custom-view-name": "SteamTextBox",
+													"control-tag": "DelayPan",
+													"origin": "180, 0",
+													"size": "64, 24"
+												}
+											}
+										}
+									},
+									"CViewContainer": {
+										"attributes": {
+											"class": "CViewContainer",
+											"transparent": "true",
+											"visible-when": "ping-pong",
+											"origin": "334, 0",
+											"size": "272, 24"
+										},
+										"children": {
+											"CTextLabel": {
+												"attributes": {
+													"class": "CTextLabel",
+													"custom-view-name": "SteamLabel",
+													"title": "Pan",
+													"font": "default",
+													"font-color": "text",
+													"text-alignment": "left",
+													"transparent": "true",
+													"origin": "0, 0",
+													"size": "32, 24"
+												}
+											},
+											"CSlider": {
+												"attributes": {
+													"class": "CSlider",
+													"custom-view-name": "SteamSlider",
+													"control-tag": "DelayPingPongPan",
+													"wheel-inc-value": "0.025",
+													"draw-value-from-center": "true",
+													"origin": "34, 0",
+													"size": "136, 24"
+												}
+											},
+											"CTextEdit": {
+												"attributes": {
+													"class": "CTextEdit",
+													"custom-view-name": "SteamTextBox",
+													"control-tag": "DelayPingPongPan",
+													"origin": "180, 0",
+													"size": "64, 24"
+												}
+											}
+										}
+									},
+									"CViewContainer": {
+										"attributes": {
+											"class": "CViewContainer",
+											"transparent": "true",
+											"visible-when": "milliseconds",
+											"origin": "0, 34",
+											"size": "614, 24"
+										},
+										"children": {
+											"CTextLabel": {
+												"attributes": {
+													"class": "CTextLabel",
+													"custom-view-name": "SteamLabel",
+													"title": "Time",
+													"font": "default",
+													"font-color": "text",
+													"text-alignment": "left",
+													"transparent": "true",
+													"origin": "0, 0",
+													"size": "78, 24"
+												}
+											},
+											"CSlider": {
+												"attributes": {
+													"class": "CSlider",
+													"custom-view-name": "SteamSlider",
+													"control-tag": "DelayTime",
+													"wheel-inc-value": "0.005025",
+													"origin": "74, 0",
+													"size": "340, 24"
+												}
+											},
+											"CTextEdit": {
+												"attributes": {
+													"class": "CTextEdit",
+													"custom-view-name": "SteamTextBox",
+													"control-tag": "DelayTime",
+													"origin": "514, 0",
+													"size": "64, 24"
+												}
+											},
+											"CTextLabel": {
+												"attributes": {
+													"class": "CTextLabel",
+													"custom-view-name": "SteamLabel",
+													"title": "ms",
+													"font": "default",
+													"font-color": "text",
+													"text-alignment": "left",
+													"transparent": "true",
+													"origin": "583, 0",
+													"size": "24, 24"
+												}
+											}
+										}
+									},
+									"CViewContainer": {
+										"attributes": {
+											"class": "CViewContainer",
+											"transparent": "true",
+											"visible-when": "steps",
+											"origin": "0, 34",
+											"size": "614, 24"
+										},
+										"children": {
+											"CTextLabel": {
+												"attributes": {
+													"class": "CTextLabel",
+													"custom-view-name": "SteamLabel",
+													"title": "Steps",
+													"font": "default",
+													"font-color": "text",
+													"text-alignment": "left",
+													"transparent": "true",
+													"origin": "0, 0",
+													"size": "78, 24"
+												}
+											},
+											"CSlider": {
+												"attributes": {
+													"class": "CSlider",
+													"custom-view-name": "SteamSlider",
+													"control-tag": "DelaySteps",
+													"wheel-inc-value": "0.031291",
+													"origin": "74, 0",
+													"size": "208, 24"
+												}
+											},
+											"COptionMenu": {
+												"attributes": {
+													"class": "COptionMenu",
+													"custom-view-name": "SteamDropDown",
+													"note-menu": "true",
+													"origin": "294, 0",
+													"size": "120, 24"
+												}
+											},
+											"CTextEdit": {
+												"attributes": {
+													"class": "CTextEdit",
+													"custom-view-name": "SteamTextBox",
+													"control-tag": "DelaySteps",
+													"origin": "514, 0",
+													"size": "64, 24"
+												}
+											}
+										}
+									},
+									"CCheckBox": {
+										"attributes": {
+											"class": "CCheckBox",
+											"custom-view-name": "SteamCheckBox",
+											"control-tag": "DelaySync",
+											"title": "Tempo",
+											"origin": "430, 34",
+											"size": "72, 24"
+										}
+									},
+									"CTextLabel": {
+										"attributes": {
+											"class": "CTextLabel",
+											"custom-view-name": "SteamLabel",
+											"title": "Feedback",
+											"font": "default",
+											"font-color": "text",
+											"text-alignment": "left",
+											"transparent": "true",
+											"origin": "0, 68",
+											"size": "78, 24"
+										}
+									},
+									"CSlider": {
+										"attributes": {
+											"class": "CSlider",
+											"custom-view-name": "SteamSlider",
+											"control-tag": "DelayFeedback",
+											"wheel-inc-value": "0.010526",
+											"origin": "74, 68",
+											"size": "160, 24"
+										}
+									},
+									"CTextEdit": {
+										"attributes": {
+											"class": "CTextEdit",
+											"custom-view-name": "SteamTextBox",
+											"control-tag": "DelayFeedback",
+											"origin": "242, 68",
+											"size": "54, 24"
+										}
+									},
+									"CTextLabel": {
+										"attributes": {
+											"class": "CTextLabel",
+											"custom-view-name": "SteamLabel",
+											"title": "%",
+											"font": "default",
+											"font-color": "text",
+											"text-alignment": "left",
+											"transparent": "true",
+											"origin": "301, 68",
+											"size": "24, 24"
+										}
+									},
+									"CTextLabel": {
+										"attributes": {
+											"class": "CTextLabel",
+											"custom-view-name": "SteamLabel",
+											"title": "Mix",
+											"font": "default",
+											"font-color": "text",
+											"text-alignment": "left",
+											"transparent": "true",
+											"origin": "334, 68",
+											"size": "32, 24"
+										}
+									},
+									"CSlider": {
+										"attributes": {
+											"class": "CSlider",
+											"custom-view-name": "SteamSlider",
+											"control-tag": "DelayMix",
+											"wheel-inc-value": "0.01",
+											"origin": "368, 68",
+											"size": "136, 24"
+										}
+									},
+									"CTextEdit": {
+										"attributes": {
+											"class": "CTextEdit",
+											"custom-view-name": "SteamTextBox",
+											"control-tag": "DelayMix",
+											"origin": "514, 68",
+											"size": "64, 24"
+										}
+									},
+									"CTextLabel": {
+										"attributes": {
+											"class": "CTextLabel",
+											"custom-view-name": "SteamLabel",
+											"title": "%",
+											"font": "default",
+											"font-color": "text",
+											"text-alignment": "left",
+											"transparent": "true",
+											"origin": "583, 68",
+											"size": "24, 24"
+										}
+									},
+									"CTextLabel": {
+										"attributes": {
+											"class": "CTextLabel",
+											"custom-view-name": "SteamLabel",
+											"title": "Filter",
+											"font": "default",
+											"font-color": "text",
+											"text-alignment": "left",
+											"transparent": "true",
+											"origin": "0, 102",
+											"size": "78, 24"
+										}
+									},
+									"COptionMenu": {
+										"attributes": {
+											"class": "COptionMenu",
+											"custom-view-name": "SteamDropDown",
+											"control-tag": "DelayFilterType",
+											"origin": "74, 102",
+											"size": "160, 24"
+										}
+									},
+									"CSlider": {
+										"attributes": {
+											"class": "CSlider",
+											"custom-view-name": "SteamSlider",
+											"control-tag": "DelayTone",
+											"wheel-inc-value": "0.01",
+											"origin": "242, 102",
+											"size": "262, 24"
+										}
+									},
+									"CTextEdit": {
+										"attributes": {
+											"class": "CTextEdit",
+											"custom-view-name": "SteamTextBox",
+											"control-tag": "DelayTone",
+											"origin": "514, 102",
+											"size": "64, 24"
+										}
+									},
+									"CTextLabel": {
+										"attributes": {
+											"class": "CTextLabel",
+											"custom-view-name": "SteamLabel",
+											"title": "Hz",
+											"font": "default",
+											"font-color": "text",
+											"text-alignment": "left",
+											"transparent": "true",
+											"origin": "583, 102",
+											"size": "24, 24"
+										}
+									},
+									"CTextLabel": {
+										"attributes": {
+											"class": "CTextLabel",
+											"custom-view-name": "SteamLabel",
+											"title": "Sample rate",
+											"font": "default",
+											"font-color": "text",
+											"text-alignment": "left",
+											"transparent": "true",
+											"origin": "0, 136",
+											"size": "78, 24"
+										}
+									},
+									"CSlider": {
+										"attributes": {
+											"class": "CSlider",
+											"custom-view-name": "SteamSlider",
+											"control-tag": "DelaySampleRate",
+											"wheel-inc-value": "0.01",
+											"origin": "74, 136",
+											"size": "160, 24"
+										}
+									},
+									"CTextEdit": {
+										"attributes": {
+											"class": "CTextEdit",
+											"custom-view-name": "SteamTextBox",
+											"control-tag": "DelaySampleRate",
+											"origin": "242, 136",
+											"size": "54, 24"
+										}
+									},
+									"CTextLabel": {
+										"attributes": {
+											"class": "CTextLabel",
+											"custom-view-name": "SteamLabel",
+											"title": "Hz",
+											"font": "default",
+											"font-color": "text",
+											"text-alignment": "left",
+											"transparent": "true",
+											"origin": "301, 136",
+											"size": "24, 24"
+										}
+									},
+									"CTextLabel": {
+										"attributes": {
+											"class": "CTextLabel",
+											"custom-view-name": "SteamLabel",
+											"title": "Bits",
+											"font": "default",
+											"font-color": "text",
+											"text-alignment": "left",
+											"transparent": "true",
+											"origin": "334, 136",
+											"size": "32, 24"
+										}
+									},
+									"CSlider": {
+										"attributes": {
+											"class": "CSlider",
+											"custom-view-name": "SteamSlider",
+											"control-tag": "DelayBits",
+											"wheel-inc-value": "0.071429",
+											"origin": "368, 136",
+											"size": "136, 24"
+										}
+									},
+									"CTextEdit": {
+										"attributes": {
+											"class": "CTextEdit",
+											"custom-view-name": "SteamTextBox",
+											"control-tag": "DelayBits",
+											"origin": "514, 136",
+											"size": "64, 24"
+										}
+									},
+									"CTextLabel": {
+										"attributes": {
+											"class": "CTextLabel",
+											"custom-view-name": "SteamLabel",
+											"title": "Diffuse",
+											"font": "default",
+											"font-color": "text",
+											"text-alignment": "left",
+											"transparent": "true",
+											"origin": "0, 170",
+											"size": "78, 24"
+										}
+									},
+									"CSlider": {
+										"attributes": {
+											"class": "CSlider",
+											"custom-view-name": "SteamSlider",
+											"control-tag": "DelayDiffusion",
+											"wheel-inc-value": "0.01",
+											"origin": "74, 170",
+											"size": "64, 24"
+										}
+									},
+									"CTextEdit": {
+										"attributes": {
+											"class": "CTextEdit",
+											"custom-view-name": "SteamTextBox",
+											"control-tag": "DelayDiffusion",
+											"origin": "144, 170",
+											"size": "48, 24"
+										}
+									},
+									"CTextLabel": {
+										"attributes": {
+											"class": "CTextLabel",
+											"custom-view-name": "SteamLabel",
+											"title": "%",
+											"font": "default",
+											"font-color": "text",
+											"text-alignment": "left",
+											"transparent": "true",
+											"origin": "197, 170",
+											"size": "18, 24"
+										}
+									},
+									"CTextLabel": {
+										"attributes": {
+											"class": "CTextLabel",
+											"custom-view-name": "SteamLabel",
+											"title": "Chorus",
+											"font": "default",
+											"font-color": "text",
+											"text-alignment": "left",
+											"transparent": "true",
+											"origin": "218, 170",
+											"size": "54, 24"
+										}
+									},
+									"CSlider": {
+										"attributes": {
+											"class": "CSlider",
+											"custom-view-name": "SteamSlider",
+											"control-tag": "DelayChorus",
+											"wheel-inc-value": "0.01",
+											"origin": "272, 170",
+											"size": "64, 24"
+										}
+									},
+									"CTextEdit": {
+										"attributes": {
+											"class": "CTextEdit",
+											"custom-view-name": "SteamTextBox",
+											"control-tag": "DelayChorus",
+											"origin": "342, 170",
+											"size": "48, 24"
+										}
+									},
+									"CTextLabel": {
+										"attributes": {
+											"class": "CTextLabel",
+											"custom-view-name": "SteamLabel",
+											"title": "%",
+											"font": "default",
+											"font-color": "text",
+											"text-alignment": "left",
+											"transparent": "true",
+											"origin": "395, 170",
+											"size": "18, 24"
+										}
+									},
+									"CTextLabel": {
+										"attributes": {
+											"class": "CTextLabel",
+											"custom-view-name": "SteamLabel",
+											"title": "Drive",
+											"font": "default",
+											"font-color": "text",
+											"text-alignment": "left",
+											"transparent": "true",
+											"origin": "414, 170",
+											"size": "56, 24"
+										}
+									},
+									"CSlider": {
+										"attributes": {
+											"class": "CSlider",
+											"custom-view-name": "SteamSlider",
+											"control-tag": "DelayDrive",
+											"wheel-inc-value": "0.013889",
+											"origin": "472, 170",
+											"size": "52, 24"
+										}
+									},
+									"CTextEdit": {
+										"attributes": {
+											"class": "CTextEdit",
+											"custom-view-name": "SteamTextBox",
+											"control-tag": "DelayDrive",
+											"origin": "530, 170",
+											"size": "48, 24"
+										}
+									},
+									"CTextLabel": {
+										"attributes": {
+											"class": "CTextLabel",
+											"custom-view-name": "SteamLabel",
+											"title": "dB",
+											"font": "default",
+											"font-color": "text",
+											"text-alignment": "left",
+											"transparent": "true",
+											"origin": "583, 170",
+											"size": "24, 24"
+										}
+									}
+								}
+							},
+							"CTextLabel": {
+								"attributes": {
+									"class": "CTextLabel",
+									"custom-view-name": "SteamLabel",
+									"title": "Delay",
+									"font": "default",
+									"font-color": "text",
+									"text-alignment": "left",
+									"transparent": "true",
+									"origin": "354, 171",
+									"size": "78, 24"
+								}
+							},
+							"COptionMenu": {
+								"attributes": {
+									"class": "COptionMenu",
+									"custom-view-name": "SteamDropDown",
+									"control-tag": "DelayType",
+									"origin": "428, 171",
+									"size": "160, 24"
+								}
+							},
+							"CTextLabel": {
+								"attributes": {
+									"class": "CTextLabel",
+									"custom-view-name": "SteamLabel",
+									"title": "Position",
+									"font": "default",
+									"font-color": "text",
+									"text-alignment": "left",
+									"transparent": "true",
+									"origin": "354, 396",
+									"size": "78, 24"
+								}
+							},
+							"COptionMenu": {
+								"attributes": {
+									"class": "COptionMenu",
+									"custom-view-name": "SteamDropDown",
+									"control-tag": "PositionMode",
+									"origin": "428, 396",
+									"size": "160, 24"
+								}
+							},
+							"CCheckBox": {
+								"attributes": {
+									"class": "CCheckBox",
+									"custom-view-name": "SteamCheckBox",
+									"control-tag": "PositionRoom",
+									"title": "Reverb by distance",
+									"enabled-by": "position-room",
+									"tooltip": "Like in the game, you hear more of the preset the further away the sound is. When this is off, you always hear all of it. Needs a preset.",
+									"origin": "596, 396",
+									"size": "180, 24"
+								}
+							},
+							"CViewContainer": {
+								"attributes": {
+									"class": "CViewContainer",
+									"transparent": "true",
+									"enabled-by": "position",
+									"origin": "354, 430",
+									"size": "614, 24"
+								},
+								"children": {
+									"CTextLabel": {
+										"attributes": {
+											"class": "CTextLabel",
+											"custom-view-name": "SteamLabel",
+											"title": "Angle",
+											"font": "default",
+											"font-color": "text",
+											"text-alignment": "left",
+											"transparent": "true",
+											"origin": "0, 0",
+											"size": "78, 24"
+										}
+									},
+									"CSlider": {
+										"attributes": {
+											"class": "CSlider",
+											"custom-view-name": "SteamSlider",
+											"control-tag": "PositionAngle",
+											"wheel-inc-value": "0.020833",
+											"draw-value-from-center": "true",
+											"origin": "74, 0",
+											"size": "64, 24"
+										}
+									},
+									"CTextEdit": {
+										"attributes": {
+											"class": "CTextEdit",
+											"custom-view-name": "SteamTextBox",
+											"control-tag": "PositionAngle",
+											"origin": "144, 0",
+											"size": "48, 24"
+										}
+									},
+									"CTextLabel": {
+										"attributes": {
+											"class": "CTextLabel",
+											"custom-view-name": "SteamLabel",
+											"title": "\u00b0",
+											"font": "default",
+											"font-color": "text",
+											"text-alignment": "left",
+											"transparent": "true",
+											"origin": "197, 0",
+											"size": "18, 24"
+										}
+									},
+									"CTextLabel": {
+										"attributes": {
+											"class": "CTextLabel",
+											"custom-view-name": "SteamLabel",
+											"title": "Distance",
+											"font": "default",
+											"font-color": "text",
+											"text-alignment": "left",
+											"transparent": "true",
+											"origin": "218, 0",
+											"size": "54, 24"
+										}
+									},
+									"CSlider": {
+										"attributes": {
+											"class": "CSlider",
+											"custom-view-name": "SteamSlider",
+											"control-tag": "PositionDistance",
+											"wheel-inc-value": "0.01",
+											"origin": "272, 0",
+											"size": "64, 24"
+										}
+									},
+									"CTextEdit": {
+										"attributes": {
+											"class": "CTextEdit",
+											"custom-view-name": "SteamTextBox",
+											"control-tag": "PositionDistance",
+											"origin": "342, 0",
+											"size": "48, 24"
+										}
+									},
+									"CTextLabel": {
+										"attributes": {
+											"class": "CTextLabel",
+											"custom-view-name": "SteamLabel",
+											"title": "u",
+											"font": "default",
+											"font-color": "text",
+											"text-alignment": "left",
+											"transparent": "true",
+											"origin": "395, 0",
+											"size": "18, 24"
+										}
+									},
+									"CTextLabel": {
+										"attributes": {
+											"class": "CTextLabel",
+											"custom-view-name": "SteamLabel",
+											"title": "Loudness",
+											"font": "default",
+											"font-color": "text",
+											"text-alignment": "left",
+											"transparent": "true",
+											"origin": "414, 0",
+											"size": "56, 24"
+										}
+									},
+									"CSlider": {
+										"attributes": {
+											"class": "CSlider",
+											"custom-view-name": "SteamSlider",
+											"control-tag": "PositionLoudness",
+											"wheel-inc-value": "0.0125",
+											"origin": "472, 0",
+											"size": "52, 24"
+										}
+									},
+									"CTextEdit": {
+										"attributes": {
+											"class": "CTextEdit",
+											"custom-view-name": "SteamTextBox",
+											"control-tag": "PositionLoudness",
+											"origin": "530, 0",
+											"size": "48, 24"
+										}
+									},
+									"CTextLabel": {
+										"attributes": {
+											"class": "CTextLabel",
+											"custom-view-name": "SteamLabel",
+											"title": "dB",
+											"font": "default",
+											"font-color": "text",
+											"text-alignment": "left",
+											"transparent": "true",
+											"origin": "583, 0",
+											"size": "24, 24"
+										}
+									}
+								}
+							}
+						}
+					},
+					"CViewContainer": {
+						"attributes": {
+							"class": "CViewContainer",
+							"transparent": "true",
+							"visible-when": "games-page",
+							"origin": "12, 41",
+							"size": "970, 465"
+						},
+						"children": {
+							"CView": {
+								"attributes": {
+									"class": "CView",
+									"custom-view-name": "SteamLightBox",
+									"origin": "0, 3",
+									"size": "970, 462"
+								}
+							},
+							"CTextLabel": {
+								"attributes": {
+									"class": "CTextLabel",
+									"custom-view-name": "SteamLabel",
+									"title": "Games",
+									"font": "default",
+									"font-color": "bright-text",
+									"text-alignment": "left",
+									"transparent": "true",
+									"origin": "10, 11",
+									"size": "200, 24"
+								}
+							},
+							"CTextButton": {
+								"attributes": {
+									"class": "CTextButton",
+									"custom-view-name": "SteamButton",
+									"action": "refresh-games",
+									"title": "Refresh",
+									"kick-style": "true",
+									"origin": "838, 11",
+									"size": "60, 24"
+								}
+							},
+							"CTextButton": {
+								"attributes": {
+									"class": "CTextButton",
+									"custom-view-name": "SteamButton",
+									"action": "close-games",
+									"title": "Close",
+									"kick-style": "true",
+									"origin": "906, 11",
+									"size": "54, 24"
+								}
+							},
+							"CView": {
+								"attributes": {
+									"class": "CView",
+									"custom-view-name": "SteamDivider",
+									"origin": "10, 43",
+									"size": "950, 3"
+								}
+							},
+							"CViewContainer": {
+								"attributes": {
+									"class": "CViewContainer",
+									"custom-view-name": "GamesPage",
+									"transparent": "true",
+									"origin": "10, 55",
+									"size": "950, 400"
+								}
+							}
+						}
+					},
+					"CViewContainer": {
+						"attributes": {
+							"class": "CViewContainer",
+							"transparent": "true",
+							"visible-when": "display-on",
+							"origin": "12, 516",
+							"size": "970, 132"
+						},
+						"children": {
+							"CView": {
+								"attributes": {
+									"class": "CView",
+									"custom-view-name": "SteamLightBox",
+									"origin": "0, 0",
+									"size": "970, 132"
+								}
+							},
+							"CTextButton": {
+								"attributes": {
+									"class": "CTextButton",
+									"custom-view-name": "SteamHeartLink",
+									"action": "open-kofi",
+									"title": "Support me on Ko-fi",
+									"kick-style": "true",
+									"origin": "10, 98",
+									"size": "146, 24"
+								}
+							},
+							"CView": {
+								"attributes": {
+									"class": "CView",
+									"custom-view-name": "SteamDisplayBox",
+									"origin": "172, 10",
+									"size": "786, 112"
+								}
+							},
+							"CView": {
+								"attributes": {
+									"class": "CView",
+									"custom-view-name": "DisplayView",
+									"origin": "173, 11",
+									"size": "784, 110"
+								}
+							}
+						}
+					},
+					"CViewContainer": {
+						"attributes": {
+							"class": "CViewContainer",
+							"transparent": "true",
+							"visible-when": "display-off",
+							"origin": "12, 516",
+							"size": "970, 36"
+						},
+						"children": {
+							"CView": {
+								"attributes": {
+									"class": "CView",
+									"custom-view-name": "SteamLightBox",
+									"origin": "0, 0",
+									"size": "970, 36"
+								}
+							},
+							"CTextButton": {
+								"attributes": {
+									"class": "CTextButton",
+									"custom-view-name": "SteamHeartLink",
+									"action": "open-kofi",
+									"title": "Support me on Ko-fi",
+									"kick-style": "true",
+									"origin": "176, 6",
+									"size": "146, 24"
+								}
+							}
+						}
+					},
+					"CTextLabel": {
+						"attributes": {
+							"class": "CTextLabel",
+							"custom-view-name": "SteamLabel",
+							"title": "Display",
+							"font": "default",
+							"font-color": "text",
+							"text-alignment": "left",
+							"transparent": "true",
+							"origin": "22, 522",
+							"size": "46, 24"
+						}
+					},
+					"COptionMenu": {
+						"attributes": {
+							"class": "COptionMenu",
+							"custom-view-name": "SteamDropDown",
+							"display-menu": "true",
+							"tooltip": "Shows the sound that comes out of the plugin. Your choice stays the same in every project.",
+							"origin": "70, 522",
+							"size": "104, 24"
+						}
+					}
+				}
+			}
+		}
+	}
+}

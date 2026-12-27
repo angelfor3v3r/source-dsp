@@ -1,0 +1,15 @@
+name: Feature request
+description: Something you'd like the plugin to do.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What would you like?
+      description: Small ideas are fine too. If a game or another plugin already does it, a link or a video helps.
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: What would you use it for?

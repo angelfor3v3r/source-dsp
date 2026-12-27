@@ -1,0 +1,148 @@
+#include "fading_slot.hpp"
+
+#include "block.hpp"
+#include "engine/engine.hpp"
+#include "input_history.hpp"
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+
+namespace source_dsp
+{
+
+namespace
+{
+
+// How much old input a new preset plays during each block, so the audio thread never has to do all of it at once.
+constexpr std::size_t REPLAY_SPEED = 8;
+
+} // namespace
+
+FadingSlot::FadingSlot(Engine &engine, std::int32_t preset, std::size_t replay_blocks) :
+    m_engine{engine}, m_preset{preset}, m_slot{engine.allocate(preset)}, m_history{replay_blocks}, m_replay_blocks{replay_blocks}
+{}
+
+// `release_previous` only reads the old slot when there is one, so this can't throw.
+FadingSlot::~FadingSlot() // NOLINT(bugprone-exception-escape)
+{
+    release_previous();
+    m_engine.release(m_slot);
+}
+
+void FadingSlot::start(std::int32_t preset, std::optional<SlotLevels> levels)
+{
+    release_previous();
+    m_previous_slot   = m_slot;
+    m_previous_levels = m_levels;
+    m_slot            = m_engine.allocate(preset);
+    m_levels          = levels;
+    m_preset          = preset;
+    m_faded_blocks    = 0;
+    m_replay          = m_history.replay(m_replay_blocks);
+    m_is_fresh        = m_history.is_done(m_replay.value());
+}
+
+void FadingSlot::reset(std::int32_t preset, std::optional<SlotLevels> levels)
+{
+    release_previous();
+    m_engine.release(m_slot);
+    m_slot     = m_engine.allocate(preset);
+    m_levels   = levels;
+    m_preset   = preset;
+    m_is_fresh = true;
+    m_replay.reset();
+    m_history.clear();
+}
+
+void FadingSlot::restart()
+{
+    clear();
+    m_is_fresh = false;
+}
+
+void FadingSlot::process(Block &block)
+{
+    auto input = block;
+    if (m_replay)
+    {
+        for (std::size_t i{}; i < REPLAY_SPEED && !m_history.is_done(m_replay.value()); ++i)
+        {
+            auto old_input = m_history.take(m_replay.value());
+            run(m_slot, m_levels, old_input);
+        }
+
+        if (!m_history.is_done(m_replay.value()))
+        {
+            run(m_previous_slot.value(), m_previous_levels, block);
+            m_history.push(input);
+
+            return;
+        }
+
+        m_replay.reset();
+    }
+
+    m_history.push(input);
+
+    if (m_is_fresh)
+    {
+        // A delay plays the start of its input after the fade is over, so a jump there would be heard. Fade the input in as well.
+        fade_in(block);
+        m_is_fresh = false;
+    }
+
+    if (!m_previous_slot)
+    {
+        run(m_slot, m_levels, block);
+
+        return;
+    }
+
+    run(m_previous_slot.value(), m_previous_levels, input);
+    run(m_slot, m_levels, block);
+    cross_fade(input, block, m_faded_blocks);
+    ++m_faded_blocks;
+    if (m_faded_blocks == FADE_BLOCKS)
+    {
+        release_previous();
+    }
+}
+
+void FadingSlot::run(std::int32_t slot, const std::optional<SlotLevels> &levels, Block &block)
+{
+    if (!levels)
+    {
+        m_engine.process(slot, block);
+
+        return;
+    }
+
+    auto scale = [&](std::int32_t sample) { return (std::int32_t)(std::clamp((float)sample, -levels->limit, levels->limit) * levels->scale); };
+    for (auto &&frame : block)
+    {
+        frame = {.left = scale(frame.left), .right = scale(frame.right)};
+    }
+
+    auto input = block;
+    m_engine.process(slot, block);
+
+    auto gain = levels->gain / levels->scale;
+    for (std::size_t i{}; i < BLOCK_FRAMES; ++i)
+    {
+        block[i].left  = (std::int32_t)(((float)block[i].left - (float)input[i].left * levels->dry) * gain);
+        block[i].right = (std::int32_t)(((float)block[i].right - (float)input[i].right * levels->dry) * gain);
+    }
+}
+
+void FadingSlot::release_previous()
+{
+    if (m_previous_slot)
+    {
+        m_engine.release(m_previous_slot.value());
+        m_previous_slot.reset();
+    }
+}
+
+} // namespace source_dsp

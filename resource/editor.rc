@@ -1,0 +1,2 @@
+// The `.clap` reads the editor's layout from here. The VST3 has it as a file in its bundle.
+editor.uidesc DATA "editor.uidesc"

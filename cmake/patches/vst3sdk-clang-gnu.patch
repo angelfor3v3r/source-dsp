@@ -1,0 +1,26 @@
+diff --git a/modules/SMTG_PlatformToolset.cmake b/modules/SMTG_PlatformToolset.cmake
+index d1d0db2..509176a 100644
+--- a/modules/SMTG_PlatformToolset.cmake
++++ b/modules/SMTG_PlatformToolset.cmake
+@@ -72,6 +72,8 @@ macro(smtg_setup_platform_toolset)
+             set(common_linker_flags "-Wl,--no-undefined")
+             set(CMAKE_MODULE_LINKER_FLAGS "${common_linker_flags}" CACHE STRING "Module Library Linker Flags")
+             set(CMAKE_SHARED_LINKER_FLAGS "${common_linker_flags}" CACHE STRING "Shared Library Linker Flags")
++        elseif(CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "GNU")
++            set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Wno-multichar")
+         else()
+             add_definitions(-D_UNICODE)
+             add_definitions(-D_CRT_SECURE_NO_WARNINGS)      # Eliminate deprecation warnings for less secure functions (strcpy...)
+diff --git a/modules/SMTG_VstGuiSupport.cmake b/modules/SMTG_VstGuiSupport.cmake
+index 0c63c1c..1b6c5c7 100644
+--- a/modules/SMTG_VstGuiSupport.cmake
++++ b/modules/SMTG_VstGuiSupport.cmake
+@@ -4,7 +4,7 @@
+ macro(smtg_add_vstgui_subdirectory vstgui_SOURCE_DIR)
+     set(VSTGUI_DISABLE_UNITTESTS 1)
+     set(VSTGUI_STANDALONE_EXAMPLES OFF)
+-    set(VSTGUI_STANDALONE ON)
++    set(VSTGUI_STANDALONE OFF)
+     set(VSTGUI_TOOLS OFF)
+ 
+     add_subdirectory(${vstgui_SOURCE_DIR} ${CMAKE_CURRENT_BINARY_DIR}/VSTGUI.build)

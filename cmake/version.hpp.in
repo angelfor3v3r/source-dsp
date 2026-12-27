@@ -1,0 +1,13 @@
+// Generated from `cmake/version.hpp.in` by `cmake/generate_version.cmake`. Don't edit it.
+
+#pragma once
+
+namespace source_dsp
+{
+
+constexpr auto VERSION_NUMBER = "@VERSION_NUMBER@";
+constexpr auto VERSION_NAME   = "@VERSION_NAME@";
+constexpr auto COMMIT_HASH    = "@COMMIT_HASH@";
+constexpr auto REPOSITORY_URL = "@REPOSITORY_URL@";
+
+} // namespace source_dsp

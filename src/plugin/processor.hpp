@@ -1,0 +1,158 @@
+#pragma once
+
+#include "change_checker.hpp"
+#include "effect/catalog.hpp"
+#include "effect/effect.hpp"
+#include "effect/preset_values.hpp"
+#include "engine/engine.hpp"
+#include "engine/voice_codec.hpp"
+#include "parameters.hpp"
+#include "spectrum.hpp"
+
+#include <base/source/timer.h>
+#include <pluginterfaces/base/fplatform.h>
+#include <pluginterfaces/base/ftypes.h>
+#include <pluginterfaces/base/funknown.h>
+#include <pluginterfaces/base/ibstream.h>
+#include <pluginterfaces/base/smartpointer.h>
+#include <pluginterfaces/vst/ivstaudioprocessor.h>
+#include <pluginterfaces/vst/ivstmessage.h>
+#include <pluginterfaces/vst/vsttypes.h>
+#include <public.sdk/source/vst/utility/dataexchange.h>
+#include <public.sdk/source/vst/vstaudioeffect.h>
+
+#include <array>
+#include <atomic>
+#include <chrono>
+#include <cstddef>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <set>
+#include <vector>
+
+namespace source_dsp
+{
+
+// A piece of the plugin's output on its way to the editor's display.
+struct DisplayBlock
+{
+    double                        sample_rate{};
+    std::array<StereoFrame, 1024> frames{};
+};
+
+class Processor final : public Steinberg::Vst::AudioEffect
+{
+public:
+    Processor();
+
+    static Steinberg::FUnknown *create(void *) { return (Steinberg::Vst::IAudioProcessor *)new Processor{}; }
+
+    Steinberg::tresult PLUGIN_API initialize(Steinberg::FUnknown *context) override;
+    Steinberg::tresult PLUGIN_API setBusArrangements(
+        Steinberg::Vst::SpeakerArrangement *inputs,
+        Steinberg::int32                    input_count,
+        Steinberg::Vst::SpeakerArrangement *outputs,
+        Steinberg::int32                    output_count
+    ) override;
+    Steinberg::tresult PLUGIN_API setupProcessing(Steinberg::Vst::ProcessSetup &setup) override;
+    Steinberg::tresult PLUGIN_API setActive(Steinberg::TBool state) override;
+    Steinberg::tresult PLUGIN_API setProcessing(Steinberg::TBool state) override;
+    Steinberg::uint32 PLUGIN_API  getLatencySamples() override;
+    Steinberg::uint32 PLUGIN_API  getTailSamples() override { return Steinberg::Vst::kInfiniteTail; }
+    Steinberg::tresult PLUGIN_API process(Steinberg::Vst::ProcessData &data) override;
+    Steinberg::tresult PLUGIN_API setState(Steinberg::IBStream *stream) override;
+    Steinberg::tresult PLUGIN_API getState(Steinberg::IBStream *stream) override;
+    Steinberg::tresult PLUGIN_API notify(Steinberg::Vst::IMessage *message) override;
+    Steinberg::tresult PLUGIN_API connect(Steinberg::Vst::IConnectionPoint *other) override;
+    Steinberg::tresult PLUGIN_API disconnect(Steinberg::Vst::IConnectionPoint *other) override;
+
+private:
+    // `direct` keeps the input's own stereo sound. `left` and `right` are for a mono mix of it, which is placed around the player.
+    struct Levels
+    {
+        float direct = 1.0f;
+        float left{};
+        float right{};
+        float input  = 1.0f;
+        float mix    = 1.0f;
+        float output = 1.0f;
+    };
+
+    void           reset();
+    void           clear_sound();
+    void           fade_out(float *const *outputs, std::size_t frame_count);
+    auto           plain(Parameter parameter) const noexcept { return to_plain(parameter, m_values[parameter]); }
+    std::size_t    preset_slot() const noexcept;
+    Levels         target_levels() const;
+    std::size_t    dry_delay() const;
+    double         delay_milliseconds() const noexcept;
+    EffectSettings effect_settings() const;
+    void           report_voice(double is_on, double codec) noexcept;
+    void           send_to_display(const float *const *outputs, std::size_t frame_count);
+
+    // Keeps the edits that the engine can play.
+    std::vector<PresetEdit> check_edits(const std::vector<PresetEdit> &edits);
+
+    void change_preset(const PresetChange &change);
+
+    // This runs on the checker's thread.
+    void check_change(const PresetChange &change);
+
+    void report_rejected_changes();
+    void find_preset_values();
+
+    // Returns nothing while the position is off.
+    std::optional<SoundPosition> sound_position() const noexcept;
+
+    ParameterValues          m_values = default_values();
+    double                   m_tempo  = 120.0;
+    std::unique_ptr<Effect>  m_effect{};
+    std::shared_ptr<Catalog> m_catalog{};
+
+    // The audio thread only tries to lock this, so it never waits. If it can't, it keeps the changed values that it found last, or uses the preset's
+    // own after a change of preset.
+    std::mutex                  m_edits_mutex{};
+    std::vector<PresetEdit>     m_edits{};
+    PresetChecker               m_preset_checker{};
+    std::set<std::size_t>       m_rejected_slots{};
+    std::optional<PresetValues> m_preset_values{};
+    std::size_t                 m_preset_values_slot{};
+    std::atomic<bool>           m_is_comparing{};
+
+    // The project's preset while it can't be used here. Saving keeps it until another one is picked.
+    PresetIdentity m_lost_preset{};
+    bool           m_is_preset_lost{};
+
+    Levels                            m_levels{};
+    std::array<std::vector<float>, 2> m_dry{};
+    std::size_t                       m_dry_position{};
+    std::size_t                       m_dry_delay{};
+
+    // Whether anything has played since the sound was last cleared.
+    bool m_has_played{};
+
+    std::chrono::steady_clock::time_point m_stop_time{};
+
+    // How much is left of the fade after a stop.
+    std::size_t m_fade_out_frames{};
+
+    std::chrono::steady_clock::duration m_load_time{};
+
+    // The voice settings that the reported latency is for. Hosts ask for it on another thread, sometimes before the audio thread has the change.
+    std::atomic<bool>       m_has_reported_voice{};
+    std::atomic<VoiceCodec> m_reported_codec{};
+
+    Steinberg::Vst::DataExchangeHandler m_display;
+    std::atomic<bool>                   m_is_display_open{};
+    std::size_t                         m_display_position{};
+
+    // Only runs while changes are being checked, since messages can't be sent from the checker's thread.
+    Steinberg::TimerCallback          m_check_callback{[this](auto &&) { report_rejected_changes(); }};
+    Steinberg::IPtr<Steinberg::Timer> m_check_timer{};
+
+    // This uses the members above on its own thread, so it has to be the last one.
+    ChangeChecker m_change_checker{[this](auto &&change) { check_change(change); }};
+};
+
+} // namespace source_dsp

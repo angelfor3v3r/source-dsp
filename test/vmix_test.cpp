@@ -1,0 +1,472 @@
+// These run Source 2's own code, so most of them skip without Counter-Strike 2.
+
+#include "effect/block.hpp"
+#include "effect/catalog.hpp"
+#include "effect/effect.hpp"
+#include "effect/preset_values.hpp"
+#include "effect/presets.hpp"
+#include "engine/engine.hpp"
+#include "engine/graph_file.hpp"
+#include "engine/recording.hpp"
+#include "engine/steam.hpp"
+#include "engine/vmix.hpp"
+#include "engine/vpk.hpp"
+#include "helpers.hpp"
+#include "utility.hpp"
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <cstdlib>
+#include <map>
+#include <memory>
+#include <set>
+#include <span>
+#include <string>
+#include <string_view>
+#include <thread>
+#include <utility>
+#include <vector>
+
+using namespace source_dsp;
+using namespace std::string_literals;
+
+namespace
+{
+
+class VMixTest : public GamePresetTest
+{
+protected:
+    void SetUp() override
+    {
+        find_slots(COUNTER_STRIKE_2_APP_ID, "Counter-Strike 2", [](auto &&preset) { return preset.mix != nullptr; });
+    }
+};
+
+class DeadlockTest : public GamePresetTest
+{
+protected:
+    // Deadlock's interiors are the only ones that are made for one channel.
+    void SetUp() override
+    {
+        find_slots(DEADLOCK_APP_ID, "Deadlock", [](auto &&preset) { return preset.mix != nullptr && preset.graph.channel_count == 1; });
+    }
+};
+
+} // namespace
+
+TEST_F(VMixTest, PlaysEveryReverbLikeTheGame)
+{
+    auto sound = make_noise(BLOCK_FRAMES * 60);
+    for (auto &&slot : m_slots)
+    {
+        SCOPED_TRACE(m_catalog->label(slot));
+
+        auto &preset   = (*m_catalog)[slot];
+        auto  expected = sound;
+        auto  chain    = preset.mix->create(preset.graph, preset.effects.values, DEFAULT_SEED);
+        for (std::size_t i{}; i < sound.size(); i += BLOCK_FRAMES)
+        {
+            chain->process(std::span{expected}.subspan(i).first<BLOCK_FRAMES>());
+        }
+
+        EXPECT_EQ(count_differences(*m_effect, slot, sound, expected), 0u);
+
+        // This one only makes loud bass quieter, so it leaves the noise alone.
+        if (m_catalog->title(slot) != "Bass Compressor")
+        {
+            EXPECT_NE(expected, sound);
+        }
+    }
+}
+
+// They're made for one channel, so their reverb is in the middle instead of spread left and right. We found that they sounded wrong in two.
+TEST_F(DeadlockTest, PlaysInteriorsInTheMiddle)
+{
+    // Only on the left, so the reverb has to come from both sides put together.
+    auto sound = make_noise(BLOCK_FRAMES * 20);
+    for (auto &&frame : sound)
+    {
+        frame.right = 0;
+    }
+
+    std::set<std::string> titles{};
+    for (auto &&slot : m_slots)
+    {
+        SCOPED_TRACE(m_catalog->label(slot));
+        titles.emplace(m_catalog->title(slot));
+
+        auto &preset = (*m_catalog)[slot];
+        auto  chain  = preset.mix->create(preset.graph, preset.effects.values, DEFAULT_SEED);
+        auto  result = sound;
+        for (std::size_t i{}; i < result.size(); i += BLOCK_FRAMES)
+        {
+            chain->process(std::span{result}.subspan(i).first<BLOCK_FRAMES>());
+        }
+
+        // The sound itself stays where it is, so take it out.
+        std::ranges::transform(
+            result,
+            sound,
+            result.begin(),
+            [](auto &&frame, auto &&input) { return StereoSample{.left = frame.left - input.left, .right = frame.right}; }
+        );
+        EXPECT_TRUE(std::ranges::all_of(result, [](auto &&frame) { return frame.left == frame.right; }));
+        EXPECT_TRUE(std::ranges::any_of(result, [](auto &&frame) { return frame.left != 0; }));
+    }
+
+    EXPECT_EQ(titles, (std::set<std::string>{"Interior Small", "Interior Medium", "Interior Large"}));
+}
+
+// They aren't in its preset file. The reader comes from Counter-Strike 2, since the game's own only works while it runs.
+TEST_F(VMixTest, ReadsThePresetsInAlyxsMix)
+{
+    if (!find_steam_app(HALF_LIFE_ALYX_APP_ID))
+    {
+        GTEST_SKIP() << "Half-Life: Alyx isn't installed.";
+    }
+
+    for (std::size_t i{}; i < KNOWN_PRESETS.size(); ++i)
+    {
+        auto &known = KNOWN_PRESETS[i];
+        if (known.game == PresetGame::HalfLifeAlyx)
+        {
+            auto &preset = (*m_catalog)[i];
+            EXPECT_NE(preset.engine_preset, 0) << known.name;
+            EXPECT_EQ(preset.identity.fingerprint, known.fingerprint) << known.name;
+        }
+    }
+}
+
+// The plugin still finds one with other settings by its number, so only this notices when the list needs new ones.
+TEST_F(VMixTest, KnowsEveryEffectByItsSettings)
+{
+    for (auto &&slot : m_slots)
+    {
+        ASSERT_LT(slot, KNOWN_PRESETS.size()) << m_catalog->label(slot);
+        EXPECT_EQ((*m_catalog)[slot].identity.fingerprint, KNOWN_PRESETS[slot].fingerprint) << m_catalog->label(slot);
+    }
+}
+
+// With flat settings, a recorded reverb only has to be the recording itself.
+TEST_F(VMixTest, PlaysTheWholeRecording)
+{
+    // The recordings are all in its files.
+    if (!find_steam_app(DEADLOCK_APP_ID))
+    {
+        GTEST_SKIP() << "Deadlock isn't installed.";
+    }
+
+    constexpr std::int32_t CLICK = 20000;
+
+    // The game works on this many samples at once.
+    constexpr std::size_t LATE_BY = BLOCK_FRAMES * 4;
+
+    constexpr auto FLAT_KNOBS = std::to_array<std::pair<std::string_view, float>>({{"Volume", 0.0f}, {"Low", 0.0f}, {"Mid", 0.0f}, {"High", 0.0f}});
+
+    std::size_t recording_count{};
+    for (auto &&slot : m_slots)
+    {
+        SCOPED_TRACE(m_catalog->label(slot));
+
+        auto &preset = (*m_catalog)[slot];
+        if (preset.effects.types[0] != ProcessorType::MixConvolution)
+        {
+            continue;
+        }
+
+        ++recording_count;
+        auto values = preset.effects.values;
+        for (auto &&knob : find_knobs(ProcessorType::MixConvolution, values.processors[0]))
+        {
+            auto flat = std::ranges::find(FLAT_KNOBS, knob.name, &std::pair<std::string_view, float>::first);
+            if (flat != FLAT_KNOBS.end())
+            {
+                values.processors[0][knob.value] = flat->second;
+            }
+        }
+
+        // The game stops the last bit early by as much as it's late, so this ends there too.
+        auto                     &recording = *preset.graph.recordings[0];
+        std::vector<StereoSample> sound(recording.left.size() / BLOCK_FRAMES * BLOCK_FRAMES);
+        ASSERT_GT(sound.size(), LATE_BY);
+        sound[0] = {.left = CLICK, .right = -CLICK};
+        ASSERT_TRUE(preset.mix->try_graph(preset.graph, values, sound));
+
+        std::int32_t largest_difference{};
+        for (std::size_t i{}; i + LATE_BY < sound.size(); ++i)
+        {
+            auto left          = (std::int32_t)std::lround(recording.left[i] * CLICK);
+            auto right         = (std::int32_t)std::lround(recording.right[i] * -CLICK);
+            largest_difference = std::max({largest_difference, std::abs(sound[i + LATE_BY].left - left), std::abs(sound[i + LATE_BY].right - right)});
+        }
+
+        EXPECT_LE(largest_difference, 1);
+    }
+
+    EXPECT_EQ(recording_count, 4u);
+}
+
+TEST(RecordingTest, RejectsDamagedFiles)
+{
+    auto directory = find_engine_directory();
+    if (!directory)
+    {
+        GTEST_SKIP() << directory.error().message;
+    }
+
+    auto reader = RecordingReader::load(directory.value());
+    ASSERT_TRUE(reader) << reader.error();
+
+    // The first four bytes say where the sound starts.
+    for (auto &&file :
+         {std::string{},
+          std::string{"\x04\0", 2},
+          std::string{"\xFF\xFF\xFF\xFF", 4},
+          std::string{"\x04\0\0\0LAME", 8},
+          "\x04"s + std::string(5000, '\0')})
+    {
+        EXPECT_FALSE(reader->read(file)) << file.size();
+    }
+}
+
+// A new reverb takes a moment to create, so there has to be one ready when the sound starts over.
+TEST_F(VMixTest, StartsOverWithItsReverb)
+{
+    auto large_room = find_slot([](auto &&preset) { return preset.identity.name == "Large Room"; });
+    ASSERT_NE(large_room, 0u);
+
+    auto sound       = make_silence(BLOCK_FRAMES * 20);
+    sound[0].front() = 0.5f;
+    sound[1].front() = 0.5f;
+    m_effect->prepare(ENGINE_SAMPLE_RATE, {.preset = large_room});
+    auto expected = run(*m_effect, sound);
+
+    bool is_same{};
+    for (std::size_t i{}; i < 200 && !is_same; ++i)
+    {
+        std::this_thread::sleep_for(std::chrono::milliseconds{10});
+        m_effect->clear();
+        is_same = run(*m_effect, sound) == expected;
+    }
+
+    EXPECT_TRUE(is_same);
+}
+
+// We found that the games play their reverbs next to the sound. Without it, everything would be as late as the first echo.
+TEST_F(VMixTest, PlaysTheSoundNextToItsReverb)
+{
+    auto large_room = find_slot([](auto &&preset) { return preset.identity.name == "Large Room"; });
+    ASSERT_NE(large_room, 0u);
+
+    auto &preset     = (*m_catalog)[large_room];
+    auto  graph      = preset.graph;
+    graph.adds_input = false;
+
+    auto sound       = make_noise(BLOCK_FRAMES * 20);
+    auto result      = sound;
+    auto reverb      = sound;
+    auto chain       = preset.mix->create(preset.graph, preset.effects.values, DEFAULT_SEED);
+    auto reverb_only = preset.mix->create(graph, preset.effects.values, DEFAULT_SEED);
+    for (std::size_t i{}; i < sound.size(); i += BLOCK_FRAMES)
+    {
+        chain->process(std::span{result}.subspan(i).first<BLOCK_FRAMES>());
+        reverb_only->process(std::span{reverb}.subspan(i).first<BLOCK_FRAMES>());
+    }
+
+    std::ranges::transform(
+        reverb,
+        sound,
+        reverb.begin(),
+        [](auto &&frame, auto &&input) { return StereoSample{.left = frame.left + input.left, .right = frame.right + input.right}; }
+    );
+    EXPECT_EQ(result, reverb);
+
+    // Effects like this one replace the sound instead.
+    auto voice_chat = find_slot([](auto &&other) { return other.identity.name == "Voice Chat"; });
+    ASSERT_NE(voice_chat, 0u);
+    EXPECT_FALSE((*m_catalog)[voice_chat].graph.adds_input);
+}
+
+// Every change makes a new chain, which has no sound in it yet. We found that this cut off the old one's tail.
+TEST_F(VMixTest, KeepsItsTailWhenAKnobMoves)
+{
+    EXPECT_GT(count_kept_tails(*m_effect, m_slots), 0u);
+}
+
+// Every value is out of date by the time its chain is ready, and the sound has to follow anyway.
+TEST_F(VMixTest, FollowsAKnobThatKeepsMoving)
+{
+    auto unchanged = Effect::load();
+    ASSERT_TRUE(unchanged) << unchanged.error();
+
+    auto slot = find_slot([](auto &&preset) { return preset.effects.types[0] == ProcessorType::MixDelay; });
+    ASSERT_NE(slot, 0u);
+
+    auto values   = (*m_catalog)[slot].effects.values;
+    auto knobs    = find_knobs(ProcessorType::MixDelay, values.processors[0]);
+    auto feedback = std::ranges::find(knobs, "Feedback", &PresetKnob::name);
+    ASSERT_NE(feedback, knobs.end());
+
+    m_effect->prepare(ENGINE_SAMPLE_RATE, {.preset = slot});
+    unchanged.value()->prepare(ENGINE_SAMPLE_RATE, {.preset = slot});
+
+    StereoAudio sound{std::vector<float>(BLOCK_FRAMES, 0.25f), std::vector<float>(BLOCK_FRAMES, 0.25f)};
+    bool        is_different{};
+    for (std::size_t i{}; i < 100; ++i)
+    {
+        values.processors[0][feedback->value] = 0.1f + (float)i * 0.001f;
+        m_effect->set({.preset = slot, .preset_values = values});
+        is_different |= run(*m_effect, sound) != run(*unchanged.value(), sound);
+
+        // About as long as a block takes in a DAW.
+        std::this_thread::sleep_for(std::chrono::milliseconds{10});
+    }
+
+    EXPECT_TRUE(is_different);
+}
+
+TEST_F(VMixTest, ChangesReverbsWithoutClicks)
+{
+    // Offline, every reverb starts right away instead of when it has been created.
+    m_effect->prepare(ENGINE_SAMPLE_RATE, {}, true);
+
+    // Each one plays after the one before it, and the last goes back to no preset. The oscillators make noise that jumps around by itself, so this
+    // can't tell it from a click.
+    auto slots = m_slots;
+    std::erase_if(slots, [&](std::size_t slot) { return std::ranges::contains((*m_catalog)[slot].effects.types, ProcessorType::MixOscillator); });
+    slots.emplace_back(0);
+
+    // Some of them are louder than what goes in, but a click would jump by about as much as the whole wave.
+    auto audio = play_sine(*m_effect, slots.size(), BLOCK_FRAMES * 12, 200.0, [&](std::size_t i) { m_effect->set({.preset = slots[i]}); });
+    EXPECT_GT(largest_step(audio), 0.0f);
+    EXPECT_LT(largest_step(audio), 0.06f);
+}
+
+TEST_F(VMixTest, RejectsValuesThatBreakAReverb)
+{
+    // One that starts with an echo.
+    auto slot = find_slot([](auto &&preset) { return preset.effects.types[0] == ProcessorType::MixDelay; });
+    ASSERT_NE(slot, 0u);
+
+    auto         &preset = (*m_catalog)[slot];
+    PresetChecker checker{};
+    EXPECT_TRUE(checker.works(*m_catalog, slot, preset.effects.values));
+
+    auto knobs    = find_knobs(ProcessorType::MixDelay, preset.effects.values.processors[0]);
+    auto feedback = std::ranges::find(knobs, "Feedback", &PresetKnob::name);
+    ASSERT_NE(feedback, knobs.end());
+
+    // Every echo would be louder than the one before it.
+    auto broken                           = preset.effects.values;
+    broken.processors[0][feedback->value] = 6.0f;
+    EXPECT_FALSE(checker.works(*m_catalog, slot, broken));
+
+    // One bad reverb doesn't break the ones after it.
+    EXPECT_TRUE(checker.works(*m_catalog, slot, preset.effects.values));
+}
+
+// The game ignores some settings depending on the others, so a knob can be there without doing anything. Some only work with the preset's own values,
+// and some only with the others in the middle.
+TEST_F(VMixTest, EveryKnobChangesTheSound)
+{
+    Random                    noise{};
+    std::vector<StereoSample> sound(BLOCK_FRAMES * 100);
+    for (auto &&frame : sound)
+    {
+        frame = {.left = noise.next(-16000, 16000), .right = noise.next(-16000, 16000)};
+    }
+
+    std::map<std::pair<ProcessorType, std::string_view>, bool> knob_works{};
+    for (auto &&slot : m_slots)
+    {
+        auto &preset = (*m_catalog)[slot];
+        auto  play   = [&](const PresetValues &values)
+        {
+            auto output = sound;
+            if (!preset.mix->try_graph(preset.graph, values, output))
+            {
+                output.clear();
+            }
+
+            return output;
+        };
+
+        for (std::size_t i{}; i < preset.effects.types.size(); ++i)
+        {
+            auto type  = preset.effects.types[i];
+            auto knobs = find_knobs(type, preset.effects.values.processors[i]);
+
+            auto middle = preset.effects.values;
+            for (auto &&knob : knobs)
+            {
+                middle.processors[i][knob.value] =
+                    knob.is_logarithmic ? std::sqrt(knob.minimum * knob.maximum) : (knob.minimum + knob.maximum) / 2.0f;
+            }
+
+            for (auto &&knob : knobs)
+            {
+                auto changes = [&](PresetValues values)
+                {
+                    values.processors[i][knob.value] = knob.minimum;
+                    auto lowest                      = play(values);
+                    values.processors[i][knob.value] = knob.maximum;
+                    auto highest                     = play(values);
+
+                    return !lowest.empty() && !highest.empty() && lowest != highest;
+                };
+
+                auto &works = knob_works[{type, knob.name}];
+                works       = works || changes(preset.effects.values) || changes(middle);
+            }
+        }
+    }
+
+    for (auto &&[knob, works] : knob_works)
+    {
+        EXPECT_TRUE(works) << effect_name(knob.first) << ": " << knob.second;
+    }
+}
+
+TEST_F(VMixTest, RejectsDamagedFiles)
+{
+    auto game  = find_steam_app(COUNTER_STRIKE_2_APP_ID).value() / "game";
+    auto files = read_vpk_files(game / "csgo" / "pak01_dir.vpk", "sounds/graphs/reverb_", ".vmix_c");
+    ASSERT_TRUE(files) << files.error();
+    ASSERT_FALSE(files->empty());
+
+    auto reader = GraphReader::load(game / "bin" / "win64");
+    ASSERT_TRUE(reader) << reader.error();
+
+    auto &file = files->begin()->second;
+    EXPECT_FALSE(reader->read(""));
+    EXPECT_FALSE(reader->read("Not a graph at all, just some text that is a bit longer than the header of a real one."));
+    for (std::size_t i{}; i < file.size(); i += 1 + file.size() / 64)
+    {
+        EXPECT_FALSE(reader->read(std::string_view{file}.substr(0, i))) << i;
+    }
+
+    // Changed bytes can still make a valid graph, so this only has to survive them.
+    Random random{};
+    for (std::size_t i{}; i < 300; ++i)
+    {
+        auto damaged = file;
+        for (std::size_t j{}; j < 4; ++j)
+        {
+            damaged[(std::size_t)random.next(0, (std::int32_t)damaged.size() - 1)] = (char)random.next(0, 255);
+        }
+
+        auto graph = reader->read(damaged);
+        if (graph)
+        {
+            (void)(*m_catalog)[m_slots.front()].mix->prepare(graph.value());
+        }
+    }
+
+    EXPECT_TRUE(reader->read(file));
+}
