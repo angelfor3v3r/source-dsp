@@ -76,7 +76,7 @@ jobs:
       - name: Build
         run: cmake --build --preset "$PRESET" --target all validator
 
-      # Most of the tests need Team Fortress 2, so they skip themselves here. Run them on a PC that has it before a release.
+      # Most of the tests need the games, so they skip themselves here. Run them on a PC that has Team Fortress 2 before a release.
       - name: Test
         run: ctest --test-dir "build/$PRESET" --output-on-failure --no-tests=error
 

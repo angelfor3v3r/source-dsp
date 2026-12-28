@@ -62,10 +62,19 @@ protected:
         return text;
     }
 
-    Catalog scan(const std::vector<FilePreset> &presets, std::string counter_strike_2 = {}) const
+    // The engine's presets come from Team Fortress 2's file when it's installed, which also has a few of its own.
+    static auto to_files(const std::vector<FilePreset> &presets) noexcept
     {
         GameFiles files{};
+        files[(std::size_t)PresetGame::Source].text        = to_text(presets);
         files[(std::size_t)PresetGame::TeamFortress2].text = to_text(presets);
+
+        return files;
+    }
+
+    Catalog scan(const std::vector<FilePreset> &presets, std::string counter_strike_2 = {}) const
+    {
+        auto files = to_files(presets);
         if (!counter_strike_2.empty())
         {
             files[(std::size_t)PresetGame::CounterStrike2].text = std::move(counter_strike_2);
@@ -136,7 +145,7 @@ TEST_F(CatalogTest, FollowsMovedPresets)
     // The new one gets a slot after the known ones.
     EXPECT_EQ(count_listed(after), count_listed(before) + 1);
     EXPECT_TRUE(after[KNOWN_PRESETS.size()].is_listed);
-    EXPECT_EQ(after.label(KNOWN_PRESETS.size()), "Team Fortress 2: Preset 1");
+    EXPECT_EQ(after.label(KNOWN_PRESETS.size()), "Source: Preset 1");
 }
 
 TEST_F(CatalogTest, ReportsChangedAndRemovedPresets)
@@ -158,7 +167,7 @@ TEST_F(CatalogTest, ReportsChangedAndRemovedPresets)
     after = scan(removed);
     found = after.find(before[TUNNEL_LARGE].identity);
     EXPECT_EQ(found.slot, 0u);
-    EXPECT_EQ(found.message, "Couldn't find a working Tunnel Large in Team Fortress 2.");
+    EXPECT_EQ(found.message, "Couldn't find a working Tunnel Large in Source.");
     EXPECT_FALSE(after[TUNNEL_LARGE].is_listed);
     EXPECT_EQ(after[TUNNEL_LARGE].engine_preset, 0);
     EXPECT_EQ(after[TUNNEL_LARGE + 1].identity, before[TUNNEL_LARGE + 1].identity);
@@ -203,9 +212,7 @@ TEST_F(CatalogTest, HidesCopiesAndNumbersSameNames)
     EXPECT_EQ(
         labels,
         (std::vector<std::string>{
-            std::format("Team Fortress 2: {}", catalog[KNOWN_PRESETS.size()].identity.name),
-            "Counter-Strike 2: Big Hall (1)",
-            "Counter-Strike 2: Big Hall (2)"
+            std::format("Source: {}", catalog[KNOWN_PRESETS.size()].identity.name), "Counter-Strike 2: Big Hall (1)", "Counter-Strike 2: Big Hall (2)"
         })
     );
 }
@@ -260,7 +267,27 @@ TEST_F(CatalogTest, LeavesOutBrokenPresets)
 
     auto found = catalog.find(before[TUNNEL_LARGE].identity);
     EXPECT_EQ(found.slot, 0u);
-    EXPECT_EQ(found.message, "Couldn't find a working Tunnel Large in Team Fortress 2.");
+    EXPECT_EQ(found.message, "Couldn't find a working Tunnel Large in Source.");
+}
+
+TEST_F(CatalogTest, OnlyListsTheGamesOwnPresetsUnderIt)
+{
+    auto                     catalog = scan(m_presets);
+    std::vector<std::string> names{};
+    for (std::size_t i{}; i < PRESET_SLOT_COUNT; ++i)
+    {
+        if (catalog[i].is_listed && catalog[i].identity.game == PresetGame::TeamFortress2)
+        {
+            names.emplace_back(catalog[i].identity.name);
+        }
+    }
+
+    EXPECT_EQ(names, (std::vector<std::string>{"Engineer Fly", "Test"}));
+    EXPECT_EQ(catalog[TUNNEL_LARGE].identity.game, PresetGame::Source);
+    EXPECT_TRUE(catalog[TUNNEL_LARGE].is_listed);
+
+    // The engine doesn't get copies of the game's own.
+    EXPECT_FALSE(catalog[KNOWN_PRESETS.size()].is_listed);
 }
 
 TEST_F(CatalogTest, KeepsPresetsOfMissingGames)
@@ -293,7 +320,7 @@ TEST_F(CatalogTest, ListsOnlyPresetsThatCanPlay)
     check(catalog);
     EXPECT_GT(count_listed(catalog), 1u);
 
-    // Nothing can play without Team Fortress 2.
+    // Nothing can play without the engine.
     Catalog broken{"No engine."};
     check(broken);
     EXPECT_EQ(count_listed(broken), 0u);
@@ -302,9 +329,8 @@ TEST_F(CatalogTest, ListsOnlyPresetsThatCanPlay)
 // Half-Life: Alyx's own presets need another game, but the rest of its file doesn't.
 TEST_F(CatalogTest, KeepsTheFileOfAGameWithAnError)
 {
-    GameFiles files{};
-    files[(std::size_t)PresetGame::TeamFortress2].text = to_text(m_presets);
-    files[(std::size_t)PresetGame::HalfLifeAlyx]       = {.text = std::format("{{ 0 \"core.works\" {}}}\n", NEW_SETTINGS), .error = "It needs more."};
+    auto files                                   = to_files(m_presets);
+    files[(std::size_t)PresetGame::HalfLifeAlyx] = {.text = std::format("{{ 0 \"core.works\" {}}}\n", NEW_SETTINGS), .error = "It needs more."};
 
     Catalog catalog{files, m_bin_directory};
     EXPECT_EQ(catalog.error(), "");
@@ -315,9 +341,8 @@ TEST_F(CatalogTest, KeepsTheFileOfAGameWithAnError)
 // Telling people to install a game they already have doesn't help them.
 TEST_F(CatalogTest, SaysWhyAnInstalledGameIsBroken)
 {
-    GameFiles files{};
-    files[(std::size_t)PresetGame::TeamFortress2].text = to_text(m_presets);
-    files[(std::size_t)PresetGame::Portal2].error      = "Couldn't open `dsp_presets.txt`.";
+    auto files                                    = to_files(m_presets);
+    files[(std::size_t)PresetGame::Portal2].error = "Couldn't open `dsp_presets.txt`.";
 
     Catalog catalog{files, m_bin_directory};
     auto    portal = std::ranges::find(KNOWN_PRESETS, PresetGame::Portal2, &KnownPreset::game);
@@ -332,6 +357,6 @@ TEST_F(CatalogTest, SaysWhyAnInstalledGameIsBroken)
     EXPECT_EQ(found.slot, slot);
     EXPECT_EQ(found.message, MESSAGE);
 
-    files[(std::size_t)PresetGame::TeamFortress2].text = "";
-    EXPECT_EQ((Catalog{files, m_bin_directory}.error()), "Team Fortress 2's preset file is damaged.");
+    files[(std::size_t)PresetGame::Source].text = "";
+    EXPECT_EQ((Catalog{files, m_bin_directory}.error()), "The Source engine's preset file is damaged.");
 }

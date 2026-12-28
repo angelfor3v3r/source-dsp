@@ -280,7 +280,30 @@ std::expected<std::set<std::uint32_t>, std::string> read_owned_apps(std::string_
 
 std::expected<std::filesystem::path, GameError> find_engine_directory()
 {
-    return find_steam_app(TEAM_FORTRESS_2_APP_ID).transform([](auto &&game) { return game / "bin" / "x64"; });
+    auto steam_directory = find_steam();
+    if (!steam_directory)
+    {
+        return std::unexpected{GameError{.message = NO_STEAM, .is_missing = true}};
+    }
+
+    return find_engine_directory(steam_directory.value());
+}
+
+std::expected<std::filesystem::path, GameError> find_engine_directory(const std::filesystem::path &steam_directory)
+{
+    auto base = find_steam_app(TEAM_FORTRESS_2_APP_ID, steam_directory);
+    if (!base)
+    {
+        auto sdk = find_steam_app(SOURCE_SDK_APP_ID, steam_directory);
+
+        // If neither works, a broken one says more than a missing one.
+        if (sdk || base.error().is_missing)
+        {
+            base = std::move(sdk);
+        }
+    }
+
+    return base.transform([](auto &&folder) { return folder / "bin" / "x64"; });
 }
 
 } // namespace source_dsp

@@ -174,7 +174,7 @@ std::expected<void, std::string> VoiceCodecs::load_celt()
     auto directory = find_engine_directory();
     if (!directory)
     {
-        return std::unexpected{explain(directory.error(), "Team Fortress 2")};
+        return std::unexpected{explain(directory.error(), "Source SDK Base 2013 Multiplayer")};
     }
 
     auto library = Library::load(directory.value() / "vaudio_celt.dll");

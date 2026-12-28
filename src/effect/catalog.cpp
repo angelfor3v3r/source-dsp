@@ -61,6 +61,7 @@ constexpr std::array<PresetSource, PRESET_GAME_COUNT> PRESET_SOURCES{{
     {.name = "Half-Life", .app_id = HALF_LIFE_APP_ID},
     {.name = "Deadlock", .app_id = DEADLOCK_APP_ID, .path = "game/core/pak01_dir.vpk"},
     {.name = "Half-Life: Alyx", .app_id = HALF_LIFE_ALYX_APP_ID, .path = "game/core/pak01_dir.vpk"},
+    {.name = "Source SDK Base 2013 Multiplayer", .app_id = SOURCE_SDK_APP_ID, .path = "hl2/scripts/dsp_presets.txt"},
 }};
 
 struct GraphSource
@@ -127,6 +128,9 @@ struct Entry
     MixGraph              graph{};
     bool                  is_room{};
     EnginePreset          room{};
+
+    // Games repeat a lot of presets, and the engine only gets the first of each. It's 0 for everything that doesn't play in the engine.
+    std::int32_t engine_preset{};
 };
 
 GameFile read_game_file(const PresetSource &source)
@@ -361,7 +365,8 @@ auto to_text(std::span<Entry> entries) noexcept
     std::string text{};
     for (std::size_t i{}; i < entries.size(); ++i)
     {
-        text += std::format("{{ {} {}}}\n", i, entries[i].works ? entries[i].preset.settings : EMPTY_SETTINGS);
+        bool is_used  = entries[i].works && entries[i].engine_preset == (std::int32_t)i;
+        text         += std::format("{{ {} {}}}\n", i, is_used ? entries[i].preset.settings : EMPTY_SETTINGS);
     }
 
     return text;
@@ -410,7 +415,7 @@ public:
 
         m_engine->restart_random();
 
-        if (m_engine->try_preset((std::int32_t)entry, sound))
+        if (m_engine->try_preset(m_entries[entry].engine_preset, sound))
         {
             return hash_sound(sound);
         }
@@ -439,7 +444,7 @@ public:
             return m_entries[entry].room;
         }
 
-        return load() ? m_engine->read_preset((std::int32_t)entry) : EnginePreset{};
+        return load() ? m_engine->read_preset(m_entries[entry].engine_preset) : EnginePreset{};
     }
 
 private:
@@ -559,7 +564,7 @@ auto choose_name(const Entry &entry)
     }
 
     // The games number their presets the same way, so a new version of a known preset gets the same name.
-    for (auto &&game : {PresetGame::TeamFortress2, PresetGame::CounterStrikeSource})
+    for (auto &&game : {PresetGame::Source, PresetGame::CounterStrikeSource})
     {
         known = std::ranges::find_if(KNOWN_PRESETS, [&](auto &&preset) { return preset.game == game && preset.index == entry.index; });
         if (known != KNOWN_PRESETS.end())
@@ -595,7 +600,8 @@ std::shared_ptr<Catalog> Catalog::shared()
     {
         auto &error = directory.error();
         catalog     = std::make_shared<Catalog>(
-            error.is_missing ? std::format("Source DSP needs Team Fortress 2, which is free on Steam. {}", error.message) : std::move(error.message)
+            error.is_missing ? std::format("Source DSP needs Source SDK Base 2013 Multiplayer, which is free on Steam. {}", error.message)
+                             : std::move(error.message)
         );
     }
     else
@@ -603,14 +609,21 @@ std::shared_ptr<Catalog> Catalog::shared()
         GameFiles files{};
         std::ranges::transform(PRESET_SOURCES, files.begin(), read_game_file);
 
-        auto &error = files[(std::size_t)PresetGame::TeamFortress2].error;
-        if (error.empty())
+        // Team Fortress 2's file has the SDK's presets too, and it goes first like its engine does.
+        auto &source        = files[(std::size_t)PresetGame::Source];
+        auto &team_fortress = files[(std::size_t)PresetGame::TeamFortress2];
+        if (team_fortress.text || (!source.text && source.error.empty()))
+        {
+            source = team_fortress;
+        }
+
+        if (source.error.empty())
         {
             GraphFiles                 graphs{};
             std::optional<GraphReader> reader{};
-            for (auto &&source : GRAPH_SOURCES)
+            for (auto &&graph_source : GRAPH_SOURCES)
             {
-                graphs[(std::size_t)source.game] = read_graphs(source, reader);
+                graphs[(std::size_t)graph_source.game] = read_graphs(graph_source, reader);
             }
 
             add_alyx_presets(files[(std::size_t)PresetGame::HalfLifeAlyx], reader);
@@ -618,7 +631,7 @@ std::shared_ptr<Catalog> Catalog::shared()
         }
         else
         {
-            catalog = std::make_shared<Catalog>(std::move(error));
+            catalog = std::make_shared<Catalog>(std::move(source.error));
         }
     }
 
@@ -642,9 +655,12 @@ Catalog::Catalog(std::string error) noexcept : m_error{std::move(error)}
 Catalog::Catalog(const GameFiles &files, const std::filesystem::path &bin_directory, const GraphFiles &graphs, const Rooms &rooms) :
     Catalog{std::string{}}
 {
-    std::vector<Entry> entries{};
-    for (std::size_t i{}; i < PRESET_GAME_COUNT; ++i)
+    std::vector<Entry>                    entries{};
+    std::map<std::uint64_t, std::int32_t> engine_presets{};
+
+    auto add_file = [&](PresetGame game)
     {
+        auto  i       = (std::size_t)game;
         auto &file    = files[i];
         auto  presets = file.text.and_then(parse_presets);
         if (!presets)
@@ -654,7 +670,7 @@ Catalog::Catalog(const GameFiles &files, const std::filesystem::path &bin_direct
                 m_game_errors[i] = std::format("{}: {}", PRESET_SOURCES[i].name, file.text ? "Its preset file is damaged." : file.error);
             }
 
-            continue;
+            return;
         }
 
         m_has_game[i] = true;
@@ -669,13 +685,24 @@ Catalog::Catalog(const GameFiles &files, const std::filesystem::path &bin_direct
             auto &preset      = presets.value()[j];
             auto  fingerprint = source_dsp::fingerprint(preset);
             bool  works       = is_supported(preset);
-            entries.emplace_back((PresetGame)i, (std::int32_t)j, std::move(preset), fingerprint, works);
+            auto  number      = works ? engine_presets.try_emplace(fingerprint, (std::int32_t)entries.size()).first->second : 0;
+            entries.emplace_back(game, (std::int32_t)j, std::move(preset), fingerprint, works).engine_preset = number;
+        }
+    };
+
+    // These have to be first, because everything that doesn't play in the engine uses their empty preset 0.
+    add_file(PresetGame::Source);
+    for (std::size_t i{}; i < PRESET_GAME_COUNT; ++i)
+    {
+        if ((PresetGame)i != PresetGame::Source)
+        {
+            add_file((PresetGame)i);
         }
     }
 
-    if (!m_has_game[(std::size_t)PresetGame::TeamFortress2])
+    if (!m_has_game[(std::size_t)PresetGame::Source])
     {
-        m_error = "Team Fortress 2's preset file is damaged.";
+        m_error = "The Source engine's preset file is damaged.";
 
         return;
     }
@@ -788,10 +815,10 @@ Catalog::Catalog(const GameFiles &files, const std::filesystem::path &bin_direct
         }
     }
 
-    // Known presets go first, so a new copy never takes over from one.
+    // Known presets go first, so a new copy never takes over from one. The engine's own go before the copies in other games.
     std::vector<std::size_t> order(entries.size());
     std::iota(order.begin(), order.end(), 0);
-    std::ranges::stable_partition(order, [&](std::size_t entry) { return slots[entry] != NOT_FOUND; });
+    std::ranges::stable_sort(order, {}, [&](std::size_t entry) { return std::pair{slots[entry] == NOT_FOUND, menu_order(entries[entry].game)}; });
 
     PresetTester tester{bin_directory, m_rooms.get(), std::move(room_process), entries};
     auto         unique = find_unique(tester, entries, order);
@@ -804,14 +831,10 @@ Catalog::Catalog(const GameFiles &files, const std::filesystem::path &bin_direct
 
     m_preset_text = to_text(entries);
 
-    // Presets that don't play in the engine have an empty one there.
-    auto engine_preset = [&](std::size_t entry) noexcept
-    { return entries[entry].mix == nullptr && !entries[entry].is_room ? (std::int32_t)entry : 0; };
-
     auto fill = [&](CatalogPreset &preset, std::size_t entry)
     {
         preset.identity.fingerprint = entries[entry].fingerprint;
-        preset.engine_preset        = engine_preset(entry);
+        preset.engine_preset        = entries[entry].engine_preset;
         preset.effects              = tester.read(entry);
         preset.mix                  = entries[entry].mix;
         preset.graph                = entries[entry].graph;
@@ -831,9 +854,9 @@ Catalog::Catalog(const GameFiles &files, const std::filesystem::path &bin_direct
     }
 
     auto free_slot = KNOWN_PRESETS.size();
-    for (std::size_t i{}; i < entries.size() && free_slot < PRESET_SLOT_COUNT; ++i)
+    for (auto &&i : order)
     {
-        if (slots[i] == NOT_FOUND && unique.contains(i))
+        if (slots[i] == NOT_FOUND && unique.contains(i) && free_slot < PRESET_SLOT_COUNT)
         {
             m_slots[free_slot].identity = {.game = entries[i].game, .name = choose_name(entries[i])};
             fill(m_slots[free_slot], i);
@@ -933,7 +956,7 @@ FoundPreset Catalog::find(const PresetIdentity &identity) const
         return {.slot = changed.value(), .message = std::format("A game update changed how {} sounds.", identity.name)};
     }
 
-    return {.slot = 0, .message = std::format("Couldn't find a working {} in {}.", identity.name, PRESET_SOURCES[game].name)};
+    return {.slot = 0, .message = std::format("Couldn't find a working {} in {}.", identity.name, PRESET_GAME_LABELS[game])};
 }
 
 } // namespace source_dsp

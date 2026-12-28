@@ -84,6 +84,32 @@ TEST_F(SteamTest, KnowsWhenAGameIsJustMissing)
     EXPECT_TRUE(game.error().is_missing);
 }
 
+TEST_F(SteamTest, PrefersTeamFortressForTheEngine)
+{
+    auto install = [&](std::uint32_t app_id, std::string_view folder)
+    {
+        write(
+            m_steam / "steamapps" / std::format("appmanifest_{}.acf", app_id),
+            std::format(R"("AppState" {{ "StateFlags" "4" "installdir" "{}" }})", folder)
+        );
+        std::filesystem::create_directories(m_steam / "steamapps" / "common" / folder / "bin" / "x64");
+    };
+
+    auto directory = find_engine_directory(m_steam);
+    ASSERT_FALSE(directory);
+    EXPECT_TRUE(directory.error().is_missing);
+
+    install(SOURCE_SDK_APP_ID, "SDK");
+    directory = find_engine_directory(m_steam);
+    ASSERT_TRUE(directory) << directory.error().message;
+    EXPECT_TRUE(std::filesystem::equivalent(directory.value(), m_steam / "steamapps" / "common" / "SDK" / "bin" / "x64"));
+
+    install(TEAM_FORTRESS_2_APP_ID, "TF2");
+    directory = find_engine_directory(m_steam);
+    ASSERT_TRUE(directory) << directory.error().message;
+    EXPECT_TRUE(std::filesystem::equivalent(directory.value(), m_steam / "steamapps" / "common" / "TF2" / "bin" / "x64"));
+}
+
 // Someone without Half-Life 2 had its manifest and its folder, so the plugin said that one of its files was missing.
 TEST_F(SteamTest, OnlyFindsGamesThatAreFullyInstalled)
 {

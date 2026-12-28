@@ -19,7 +19,7 @@ struct Recording
     std::vector<float> right{};
 };
 
-// Reads Source 2's `.vsnd_c` files with Team Fortress 2's MP3 decoder.
+// Reads Source 2's `.vsnd_c` files with the MP3 decoder next to the Source engine.
 class RecordingReader
 {
 public:

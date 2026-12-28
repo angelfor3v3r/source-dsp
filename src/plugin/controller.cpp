@@ -247,6 +247,9 @@ constexpr auto EDITOR_SIZE_NAME  = L"EditorSize";
 constexpr auto DISPLAY_MODE_NAME = L"DisplayMode";
 constexpr auto THEME_NAME        = L"Theme";
 
+// One bit for each `PresetGame` that the menu leaves out.
+constexpr auto HIDDEN_GAMES_NAME = L"HiddenGames";
+
 // Returns 0 when it was never saved.
 auto load_setting(const wchar_t *name) noexcept
 {
@@ -470,7 +473,7 @@ tresult PLUGIN_API Controller::initialize(FUnknown *context)
     add_range(STR16("Diffuse Mix"), Parameter::DiffuseMix, STR16("%"), 0);
 
     add_switch(STR16("Voice"), Parameter::VoiceOn);
-    add_list(STR16("Voice Codec"), Parameter::VoiceCodecType, {STR16("CELT (TF2)"), STR16("Speex (GMod)")});
+    add_list(STR16("Voice Codec"), Parameter::VoiceCodecType, {STR16("CELT (Source)"), STR16("Speex (GMod)")});
     add_range(STR16("Voice Bitrate"), Parameter::VoiceBitrate, STR16("kbps"), 1);
     add_list(STR16("Voice Rate"), Parameter::VoiceRate, {STR16("11025 Hz"), STR16("22050 Hz")});
     add_list(
@@ -724,10 +727,18 @@ Controller::createCustomView(VSTGUI::UTF8StringPtr name, const VSTGUI::UIAttribu
 
     if (std::string_view{name} == "GamesPage")
     {
-        m_games_page = new GamesPage{*m_theme};
+        m_games_page = new GamesPage{
+            *m_theme,
+            [this](std::uint32_t hidden_games)
+            {
+                save_setting(HIDDEN_GAMES_NAME, hidden_games);
+                fill_preset_menu();
+                update_views();
+            }
+        };
         if (m_is_games_page_open)
         {
-            m_games_page->refresh();
+            m_games_page->refresh(load_setting(HIDDEN_GAMES_NAME));
         }
 
         return m_games_page;
@@ -751,6 +762,10 @@ Controller::verifyView(VSTGUI::CView *view, const VSTGUI::UIAttributes &attribut
         if (attributes.hasAttribute("preset-menu"))
         {
             m_preset_menu = menu;
+            menu->setStyle(menu->getStyle() | VSTGUI::COptionMenu::kCheckStyle);
+            menu->setDefaultValue(0.0f);
+            menu->setAttribute(RESET_ATTRIBUTE, true);
+            menu->registerControlListener(this);
             fill_preset_menu();
             update_views();
         }
@@ -1119,11 +1134,13 @@ void Controller::onKeyboardEvent(VSTGUI::KeyboardEvent &event, VSTGUI::CFrame *f
 // Sorts by game and name. Only the menu is sorted, since hosts store the slots.
 void Controller::fill_preset_menu()
 {
-    auto                    &catalog = *m_catalog;
+    auto                    &catalog      = *m_catalog;
+    auto                     hidden_games = load_setting(HIDDEN_GAMES_NAME);
     std::vector<std::size_t> order{};
     for (std::size_t i{}; i < PRESET_SLOT_COUNT; ++i)
     {
-        if (catalog[i].is_listed)
+        bool is_hidden = i != 0 && (hidden_games >> (DWORD)catalog[i].identity.game & 1) != 0;
+        if (catalog[i].is_listed && !is_hidden)
         {
             order.emplace_back(i);
         }
@@ -1131,9 +1148,12 @@ void Controller::fill_preset_menu()
 
     // Slot 0 is `None`, which stays on top.
     std::ranges::sort(
-        order, {}, [&](std::size_t i) { return std::tuple{i != 0, catalog[i].identity.game, catalog[i].identity.name, catalog[i].number}; }
+        order,
+        {},
+        [&](std::size_t i) { return std::tuple{i != 0, Catalog::menu_order(catalog[i].identity.game), catalog[i].identity.name, catalog[i].number}; }
     );
 
+    m_preset_menu->removeAllEntry();
     for (std::size_t i{}; i < order.size(); ++i)
     {
         auto game = catalog[order[i]].identity.game;
@@ -1148,10 +1168,6 @@ void Controller::fill_preset_menu()
     }
 
     mark_preset_menu();
-    m_preset_menu->setStyle(m_preset_menu->getStyle() | VSTGUI::COptionMenu::kCheckStyle);
-    m_preset_menu->setDefaultValue(0.0f);
-    m_preset_menu->setAttribute(RESET_ATTRIBUTE, true);
-    m_preset_menu->registerControlListener(this);
 }
 
 // Goes through the menu in its own order, skips the headings and wraps around.
@@ -1281,7 +1297,7 @@ void Controller::open_games_page(bool is_open)
     m_is_games_page_open = is_open;
     if (is_open)
     {
-        m_games_page->refresh();
+        m_games_page->refresh(load_setting(HIDDEN_GAMES_NAME));
     }
 
     update_views();
@@ -1333,7 +1349,7 @@ void Controller::valueChanged(VSTGUI::CControl *control)
         }
         else if (found->action == "refresh-games")
         {
-            m_games_page->refresh();
+            m_games_page->refresh(load_setting(HIDDEN_GAMES_NAME));
         }
         else if (found->action == "reset-preset")
         {

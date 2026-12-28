@@ -4,7 +4,7 @@ A VST® 3 and CLAP plugin that runs your audio through the real sound effects fr
 
 This is a fan project. It isn't made by, affiliated with or endorsed by Valve or the makers of any of these games, and it doesn't come with any of their files.
 
-<p align="center"><img src="https://raw.githubusercontent.com/angelfor3v3r/source-dsp/main/docs/editor.png" alt="The plugin's editor"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/angelfor3v3r/source-dsp/main/docs/editor.png" alt="The plugin's editor, with the Steam theme on the left and the Source theme on the right"></p>
 
 <p align="center"><a href="https://ko-fi.com/angelfor3v3r"><img src="https://ko-fi.com/img/githubbutton_sm.svg" alt="Support me on Ko-fi"></a></p>
 
@@ -13,9 +13,9 @@ This is a fan project. It isn't made by, affiliated with or endorsed by Valve or
 ## Features
 
 - Presets read straight from the games you have installed, like Half-Life's rooms, Counter-Strike 2's reverbs and Deadlock's radio voice. If a game update adds new ones, they often show up on their own.
-- Quality, which makes your audio sound like an 11.025 or 22.05 kHz sound file from a Source game, with as few as 2 bits. Team Fortress 2's own code brings it back up to 44.1 kHz.
-- Voice, which makes your audio sound like voice chat in Source games, using their own codecs. CELT comes from Team Fortress 2. Speex is the older one and comes from Garry's Mod. You can lower the bitrate and lose packets on purpose.
-- Gate, distortion, pitch, filter, chorus, tremolo, diffuse and reverb, which use Team Fortress 2's engine and have their own controls.
+- Quality, which makes your audio sound like an 11.025 or 22.05 kHz sound file from a Source game, with as few as 2 bits. The Source engine's own code brings it back up to 44.1 kHz.
+- Voice, which makes your audio sound like voice chat in Source games, using their own codecs. CELT comes with the Source engine. Speex is the older one and comes from Garry's Mod. You can lower the bitrate and lose packets on purpose.
+- Gate, distortion, pitch, filter, chorus, tremolo, diffuse and reverb, which use the Source engine and have their own controls.
 - Standard and ping-pong delay, in milliseconds or synced to the tempo, with its own mix and pan. The echoes have their own filter, sample rate and bit depth. Diffuse, chorus and drive change each echo a little more than the last.
 - Position, which places the sound around you like a Source game would, by angle, distance in game units and how loud it is in the game. It has a mode for speakers and one for headphones. Like in the game, sounds further away get more of the preset's reverb.
 - A seed for anything random, like the modulation in some presets and which packets Voice loses. Each new copy of the plugin starts with a random one. It saves with your project, so the project sounds the same every time you open or export it.
@@ -24,13 +24,15 @@ This is a fan project. It isn't made by, affiliated with or endorsed by Valve or
 - A Preset tab where you can change the values of the chosen preset, like the decay of its reverb, and turn each of its effects on or off. Check Original to hear the preset without your changes. The changes save with your project. Changed presets have a `*` after their name, and so do the values and effects you changed in them.
 - Undo and redo for the last 100 changes you made in the editor, with the buttons at the top or Ctrl+Z and Ctrl+Y.
 - A display of the output, as a spectrogram, spectrum, oscilloscope or vectorscope. Turning it off makes the editor smaller.
-- A Games page that shows which of the supported games you have. For the ones you don't, it opens Steam's install or store page.
+- A Games page that shows which of the supported games you have, and opens Steam's install or store page for the others. Uncheck a game there to hide its presets.
 - An editor you can make up to twice as big, with two themes. One is inspired by the green Steam from 2003, and the other by the gray menus in Half-Life 2.
 
 ## Requirements
 
 - Windows x64 and a 64-bit DAW that supports VST3 or CLAP.
-- [Team Fortress 2](https://store.steampowered.com/app/440) (free). It includes the Half-Life 2 presets.
+- One of these, for the Source engine and most of its presets. Both are free and sound the same:
+  - Source SDK Base 2013 Multiplayer, a download of about 2 GB. It's in your Steam library under Tools, or you can install it from the plugin's Games page.
+  - [Team Fortress 2](https://store.steampowered.com/app/440), if you already have it. It adds two presets of its own, and the plugin uses it instead of the SDK when both are installed.
 
 These games are optional, and each one adds its own presets:
 
@@ -73,11 +75,11 @@ To update, replace the old folder or file with the new one.
 - Latency is about 12 ms in a 44.1 kHz project and 29 ms in a 48 kHz one. Voice adds 17 ms with CELT and 34 ms with Speex. Your DAW makes up for all of it, except for the 2 ms that Quality adds at its two lower rates and Half-Life's rooms always add. Deadlock's recorded rooms start 46 ms late, like they do in the game.
 - Position turns the sound into mono first, like the game's own positioned sounds. It runs before everything else, so the reverb and echoes follow it.
 - A few presets, like Shock Muffle and the ear ringing ones, make their own sound even when nothing is playing.
-- A Team Fortress 2 update could break the plugin until I release a new version. It shows an error instead of loading an engine it doesn't know. An update to Counter-Strike 2, Deadlock or Half-Life could break that game's presets too.
+- An update to Team Fortress 2 or the Source SDK could break the plugin until I release a new version. It shows an error instead of loading an engine it doesn't know. An update to Counter-Strike 2, Deadlock or Half-Life could break that game's presets too.
 
 ## What runs in the engines
 
-These parts are Valve's code, running in the engine from your copy of Team Fortress 2:
+These parts are Valve's code, running in the engine from your copy of Team Fortress 2 or the Source SDK:
 
 - The presets from the Source games, including any delay that's part of one.
 - Gate, distortion, pitch, filter, chorus, diffuse and reverb.
@@ -86,7 +88,7 @@ These parts are Valve's code, running in the engine from your copy of Team Fortr
 - Bringing the lower rates in Quality and Voice back up to 44.1 kHz.
 - How loud Position makes the sound on each side, by angle and distance.
 
-The voice codecs, CELT and Speex, are open source. The plugin runs the games' own versions of them, from the DLLs in Team Fortress 2 and Garry's Mod. The reverbs and other effects from Counter-Strike 2 and Deadlock, and Half-Life's rooms, run in the engines from those games. Half-Life's is 32-bit, so the plugin runs it in a small helper program, which closes together with your DAW. Deadlock's recorded rooms are MP3s, and Team Fortress 2's own decoder reads them.
+The voice codecs, CELT and Speex, are open source. The plugin runs the games' own versions of them, from the DLLs next to the Source engine and in Garry's Mod. The reverbs and other effects from Counter-Strike 2 and Deadlock, and Half-Life's rooms, run in the engines from those games. Half-Life's is 32-bit, so the plugin runs it in a small helper program, which closes together with your DAW. Deadlock's recorded rooms are MP3s, and the decoder next to the Source engine reads them.
 
 These parts are the plugin's own code:
 

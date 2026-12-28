@@ -18,6 +18,7 @@ constexpr std::uint32_t PORTAL_2_APP_ID              = 620;
 constexpr std::uint32_t COUNTER_STRIKE_2_APP_ID      = 730;
 constexpr std::uint32_t GARRYS_MOD_APP_ID            = 4000;
 constexpr std::uint32_t INSURGENCY_APP_ID            = 222880;
+constexpr std::uint32_t SOURCE_SDK_APP_ID            = 243750;
 constexpr std::uint32_t DAY_OF_INFAMY_APP_ID         = 447820;
 constexpr std::uint32_t HALF_LIFE_ALYX_APP_ID        = 546560;
 constexpr std::uint32_t DEADLOCK_APP_ID              = 1422450;
@@ -43,7 +44,8 @@ struct GameError
 // Reads Steam's `packageinfo.vdf`.
 [[nodiscard]] std::expected<std::set<std::uint32_t>, std::string> read_owned_apps(std::string_view file);
 
-// Finds the folder with Team Fortress 2's 64-bit `engine.dll`.
+// Finds the folder with the 64-bit `engine.dll`. It's Team Fortress 2's, or the Source SDK's when the game isn't installed.
 [[nodiscard]] std::expected<std::filesystem::path, GameError> find_engine_directory();
+[[nodiscard]] std::expected<std::filesystem::path, GameError> find_engine_directory(const std::filesystem::path &steam_directory);
 
 } // namespace source_dsp

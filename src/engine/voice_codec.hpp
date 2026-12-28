@@ -16,7 +16,7 @@ namespace source_dsp
 // The voice chat codecs of the games.
 enum class VoiceCodec : std::uint8_t
 {
-    // From Team Fortress 2.
+    // From Team Fortress 2 or the Source SDK.
     Celt = 0,
 
     // From Garry's Mod, which has the only 64-bit version. The older games use it too.

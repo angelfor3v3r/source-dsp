@@ -34,6 +34,7 @@
 #include <optional>
 #include <set>
 #include <span>
+#include <string>
 #include <string_view>
 #include <thread>
 #include <utility>
@@ -145,7 +146,7 @@ protected:
     {
         if (!Effect::load())
         {
-            GTEST_SKIP() << "Team Fortress 2 isn't installed.";
+            GTEST_SKIP() << "Neither Team Fortress 2 nor the Source SDK is installed.";
         }
     }
 };
@@ -546,6 +547,38 @@ TEST(ParametersTest, KeepsDefaultsForMissingValues)
 
     auto empty_stream = owned(new MemoryStream{});
     EXPECT_FALSE(read_state(empty_stream));
+}
+
+// Projects from v1.0.1 have the engine's presets under Team Fortress 2.
+TEST(ParametersTest, MovesOldPresetsToTheEngine)
+{
+    auto &engine_preset = KNOWN_PRESETS[6];
+    ASSERT_EQ(engine_preset.game, PresetGame::Source);
+    auto game_preset = std::ranges::find(KNOWN_PRESETS, PresetGame::TeamFortress2, &KnownPreset::game);
+    ASSERT_NE(game_preset, KNOWN_PRESETS.end());
+
+    PluginState old{
+        .values = default_values(),
+        .preset =
+            PresetIdentity{.game = PresetGame::TeamFortress2, .name = std::string{engine_preset.name}, .fingerprint = engine_preset.fingerprint},
+        .edits = {
+            {.game = PresetGame::TeamFortress2, .fingerprint = engine_preset.fingerprint, .values = {}},
+            {.game = PresetGame::TeamFortress2, .fingerprint = game_preset->fingerprint, .values = {}},
+        },
+    };
+
+    auto stream = owned(new MemoryStream{});
+    ASSERT_TRUE(write_state(stream, old));
+    stream->seek(0, IBStream::kIBSeekSet, nullptr);
+
+    auto state = read_state(stream);
+    ASSERT_TRUE(state);
+    ASSERT_TRUE(state->preset);
+    EXPECT_EQ(state->preset->game, PresetGame::Source);
+    EXPECT_EQ(state->preset->name, engine_preset.name);
+    ASSERT_EQ(state->edits.size(), 2u);
+    EXPECT_EQ(state->edits[0].game, PresetGame::Source);
+    EXPECT_EQ(state->edits[1].game, PresetGame::TeamFortress2);
 }
 
 TEST_F(ProcessorTest, KeepsItsSeed)

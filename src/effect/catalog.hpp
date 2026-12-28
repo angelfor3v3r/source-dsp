@@ -15,6 +15,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace source_dsp
@@ -139,8 +140,8 @@ public:
     // Why no preset can play, or nothing if they can.
     auto &error() const noexcept { return m_error; }
 
-    // Every game's presets in one file for the engine, in the order of `CatalogPreset::engine_preset`. Presets that don't work are replaced with ones
-    // that do nothing.
+    // Every game's presets in one file for the engine, in the order of `CatalogPreset::engine_preset`. Presets that don't work or repeat an earlier
+    // one are replaced with ones that do nothing.
     auto &preset_text() const noexcept { return m_preset_text; }
 
     // Plays the presets with `CatalogPreset::is_room`, and is null if there are none.
@@ -156,6 +157,9 @@ public:
 
     // Says what's wrong with the installed games. It's empty when nothing is.
     std::string game_message() const noexcept;
+
+    // Sorts games for the menu. The presets that come with the engine are first, then the rest in the order of `PresetGame`.
+    static auto menu_order(PresetGame game) noexcept { return std::pair{game != PresetGame::Source, game}; }
 
     FoundPreset find(const PresetIdentity &identity) const;
 

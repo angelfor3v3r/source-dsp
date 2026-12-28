@@ -35,7 +35,7 @@ body:
     id: preset
     attributes:
       label: Preset and effects you had on
-      placeholder: "Team Fortress 2: Alley Diffuse Huge, with Voice and Delay"
+      placeholder: "Source: Alley Diffuse Huge, with Voice and Delay"
   - type: input
     id: games
     attributes:

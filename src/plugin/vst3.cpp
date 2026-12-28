@@ -21,7 +21,7 @@ DEF_CLASS2(
     kVstAudioEffectClass,
     "Source DSP",
     Steinberg::Vst::kDistributable,
-    Steinberg::Vst::PlugType::kFxReverb,
+    Steinberg::Vst::PlugType::kFx,
     source_dsp::VERSION_NUMBER,
     kVstVersionString,
     source_dsp::Processor::create

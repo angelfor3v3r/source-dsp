@@ -16,6 +16,7 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <cstring>
 #include <optional>
 #include <span>
@@ -35,6 +36,16 @@ namespace
 constexpr int64 STATE_MARKER = 0x7FFF534453500001;
 
 constexpr int32 NO_GAME = -1;
+
+// Older versions saved the presets that come with the engine as Team Fortress 2's.
+auto find_game(int32 game, std::uint64_t fingerprint) noexcept
+{
+    bool is_moved =
+        game == (int32)PresetGame::TeamFortress2
+        && std::ranges::any_of(KNOWN_PRESETS, [&](auto &&preset) { return preset.game == PresetGame::Source && preset.fingerprint == fingerprint; });
+
+    return is_moved ? PresetGame::Source : (PresetGame)game;
+}
 
 } // namespace
 
@@ -104,7 +115,7 @@ std::optional<PluginState> read_state(IBStream *stream)
     if (!is_old && streamer.readInt32(game) && game >= 0 && game < (int32)PRESET_GAME_COUNT && streamer.readInt64u(fingerprint))
     {
         streamer.readString8(name.data(), name.size());
-        state.preset = PresetIdentity{.game = (PresetGame)game, .name = name.data(), .fingerprint = fingerprint};
+        state.preset = PresetIdentity{.game = find_game(game, fingerprint), .name = name.data(), .fingerprint = fingerprint};
     }
 
     int32 edit_count{};
@@ -126,7 +137,7 @@ std::optional<PluginState> read_state(IBStream *stream)
             return state;
         }
 
-        edit.game = (PresetGame)game;
+        edit.game = find_game(game, edit.fingerprint);
         for (int32 j{}; j < processor_count; ++j)
         {
             ProcessorValues values{};

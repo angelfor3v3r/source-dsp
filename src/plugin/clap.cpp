@@ -52,9 +52,8 @@ namespace source_dsp
 namespace
 {
 
-constexpr auto FEATURES = std::to_array<const char *>(
-    {CLAP_PLUGIN_FEATURE_AUDIO_EFFECT, CLAP_PLUGIN_FEATURE_MULTI_EFFECTS, CLAP_PLUGIN_FEATURE_REVERB, CLAP_PLUGIN_FEATURE_STEREO, nullptr}
-);
+constexpr auto FEATURES =
+    std::to_array<const char *>({CLAP_PLUGIN_FEATURE_AUDIO_EFFECT, CLAP_PLUGIN_FEATURE_MULTI_EFFECTS, CLAP_PLUGIN_FEATURE_STEREO, nullptr});
 
 // Saved projects refer to the ID. Never change it.
 constexpr clap_plugin_descriptor_t DESCRIPTOR{
