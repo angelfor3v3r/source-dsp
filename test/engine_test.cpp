@@ -268,11 +268,10 @@ TEST_F(EngineTest, DoublesTheSampleRateLikeTheGame)
 // Copies of the engine share `vstdlib.dll`, so without its own generator, each engine changes the others' modulation.
 TEST_F(EngineTest, ThreadsMatchRunningAlone)
 {
-    constexpr std::size_t THREAD_COUNT = 4;
-
     for (auto &&game : m_games)
     {
-        auto &presets = m_preset_files.back();
+        constexpr std::size_t THREAD_COUNT = 4;
+        auto                 &presets      = m_preset_files.back();
 
         std::vector<std::vector<StereoSample>> expected{};
         {
@@ -315,8 +314,6 @@ TEST_F(EngineTest, ThreadsMatchRunningAlone)
 // A slot copies its preset when it's allocated, so a change is only heard in slots that start after it.
 TEST_F(EngineTest, ChangesParametersForNewSlots)
 {
-    constexpr std::int32_t DELAY_TIME_PARAMETER = 1;
-
     PresetFile presets{
         .name = "delay",
         .text = "{ 0 LINEAR 0.2 0.7 0.0 0.0 80 0.5 { 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 } }\n"
@@ -330,6 +327,8 @@ TEST_F(EngineTest, ChangesParametersForNewSlots)
         ASSERT_NE(engine, nullptr);
 
         auto old_slot = engine->allocate(1);
+
+        constexpr std::int32_t DELAY_TIME_PARAMETER = 1;
         engine->set_parameter(1, 0, DELAY_TIME_PARAMETER, 100.0f);
         auto new_slot = engine->allocate(1);
 
@@ -383,10 +382,11 @@ TEST_F(EngineTest, TurnsOffAnyEffect)
                 return render(*engine, preset);
             };
 
-            // Each bit is an effect. The ringing ignores the sound that comes in, so the diffusor before it does nothing.
-            constexpr std::size_t DIFFUSOR = 0b100;
             for (std::size_t off{}; off < (std::size_t)1 << count; ++off)
             {
+                // Each bit is an effect. The ringing ignores the sound that comes in, so the diffusor before it does nothing.
+                constexpr std::size_t DIFFUSOR = 0b100;
+
                 SCOPED_TRACE(std::format("{}, preset {}, off {:b}", game.name, preset, off));
                 EXPECT_EQ(play(off) == play(0), off == 0 || (preset == 2 && off == DIFFUSOR));
             }
@@ -488,13 +488,13 @@ TEST_F(EngineTest, AddsEffectsToPresetsWithOne)
 
 TEST_F(EngineTest, ReloadsWithoutLeftovers)
 {
-    constexpr std::int64_t RELOAD_COUNT = 20;
-
-    // `engine.dll` keeps about 1.5 MiB after every unload, even when nothing in it is called.
-    constexpr std::int64_t MAX_BYTES_PER_RELOAD = 2 * 1024 * 1024;
-
     for (auto &&game : m_games)
     {
+        constexpr std::int64_t RELOAD_COUNT = 20;
+
+        // `engine.dll` keeps about 1.5 MiB after every unload, even when nothing in it is called.
+        constexpr std::int64_t MAX_BYTES_PER_RELOAD = 2 * 1024 * 1024;
+
         ASSERT_NE(load(game, m_preset_files.back()), nullptr);
 
         auto before = private_bytes();

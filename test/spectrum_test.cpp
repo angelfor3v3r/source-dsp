@@ -13,8 +13,6 @@ using namespace source_dsp;
 // Half scale is -6 dB, no matter the note, the sample rate or which side it's on.
 TEST(SpectrumTest, ShowsNotesInTheRightPlace)
 {
-    constexpr std::size_t BAR_COUNT = 110;
-
     Spectrum spectrum{};
     for (auto &&sample_rate : {32000.0, 44100.0, 48000.0, 96000.0, 192000.0, 384000.0})
     {
@@ -30,7 +28,8 @@ TEST(SpectrumTest, ShowsNotesInTheRightPlace)
                 frames[i].*side = 0.5f * (float)std::sin(2.0 * std::numbers::pi * frequency * (double)i / sample_rate);
             }
 
-            std::vector<float> levels(BAR_COUNT);
+            constexpr std::size_t BAR_COUNT = 110;
+            std::vector<float>    levels(BAR_COUNT);
             spectrum.analyze(frames, levels);
 
             auto loudest = std::ranges::max_element(levels);

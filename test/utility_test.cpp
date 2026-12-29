@@ -142,7 +142,7 @@ TEST(ByteReaderTest, StaysEmptyAfterTheEnd)
 TEST_F(ReadFileTest, ReadsTheWholeFileOrAPart)
 {
     // Text mode would change the line ending and stop at the 0x1A.
-    constexpr std::string_view CONTENTS = "one\r\n\0\x1Atwo"sv;
+    constexpr auto CONTENTS = "one\r\n\0\x1Atwo"sv;
     write(CONTENTS);
     EXPECT_EQ(read_file(m_path), CONTENTS);
     EXPECT_EQ(read_file(m_path, 7), "two");

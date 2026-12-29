@@ -194,7 +194,10 @@ std::optional<DspAddresses> find_dsp(const Image64 &image)
 
     // After the message, it splits the sound between the speakers. Both functions use the direction to the player's right.
     auto is_listener_right = [&](auto &&reference)
-    { return reference.kind == ReferenceKind::LoadFloat && std::ranges::contains(placing, Reference{ReferenceKind::Address, reference.target}); };
+    {
+        return reference.kind == ReferenceKind::LoadFloat
+            && std::ranges::contains(placing, Reference{.kind = ReferenceKind::Address, .target = reference.target});
+    };
     addresses.speaker_volumes = find_callee(decode_references(gain_message), is_listener_right);
 
     // The speaker function has its own variable for the audio device.

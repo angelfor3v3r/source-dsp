@@ -270,13 +270,12 @@ auto find_mix_3_band_knobs(const ProcessorValues &values) noexcept
 // Loud noise finds more problems than silence.
 auto make_noise(std::size_t frame_count)
 {
-    constexpr std::int32_t LOUD = 29000;
-
     Random                    random{};
     std::vector<StereoSample> sound(frame_count);
     for (auto &&frame : sound)
     {
-        frame = {.left = random.next(-LOUD, LOUD), .right = random.next(-LOUD, LOUD)};
+        constexpr std::int32_t LOUD = 29000;
+        frame                       = {.left = random.next(-LOUD, LOUD), .right = random.next(-LOUD, LOUD)};
     }
 
     return sound;

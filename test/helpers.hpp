@@ -102,13 +102,12 @@ inline auto largest_step(std::span<const float> audio) noexcept
 // Noise that's quiet enough for any preset, and then silence to hear the tail.
 inline auto make_noise(std::size_t frame_count)
 {
-    constexpr std::int32_t LEVEL = 8000;
-
     Random                    random{};
     std::vector<StereoSample> noise(frame_count);
     for (auto &&frame : std::span{noise}.first(frame_count / 2))
     {
-        frame = {.left = random.next(-LEVEL, LEVEL), .right = random.next(-LEVEL, LEVEL)};
+        constexpr std::int32_t LEVEL = 8000;
+        frame                        = {.left = random.next(-LEVEL, LEVEL), .right = random.next(-LEVEL, LEVEL)};
     }
 
     return noise;

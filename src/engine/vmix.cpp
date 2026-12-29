@@ -131,7 +131,7 @@ void MixChain::process(std::span<StereoSample, FRAME_COUNT> frames)
         }
     };
 
-    auto run_added = [&](std::span<const std::uint8_t> effects)
+    auto run_added = [&](std::span<std::uint8_t> effects)
     {
         if (effects.empty())
         {
@@ -261,7 +261,7 @@ std::expected<std::shared_ptr<VMix>, std::string> VMix::load(const std::filesyst
         auto  name      = std::format("CVMix{}ProcessorDesc", effect.name);
         auto *info      = mix->find_class(name);
         auto  offset    = mix->find_offset(info, "m_desc");
-        found.vtable    = image.find_vtable(std::format(".?AV{}@@", name));
+        found.vtable    = image.find_vtable(name);
         bool is_missing = found.vtable == nullptr || info == nullptr || !offset;
         if (!is_missing)
         {
@@ -292,16 +292,15 @@ std::expected<std::shared_ptr<VMix>, std::string> VMix::load(const std::filesyst
         }
     }
 
-    mix->find_convolver();
+    mix->find_convolver(image);
 
     return mix;
 }
 
-void VMix::find_convolver()
+void VMix::find_convolver(Image64 &image)
 {
-    Image64 image{(HMODULE)m_library.module()};
-    auto  **vtable         = image.find_vtable(".?AVCConvolutionAudioProcessor@@");
-    auto  **factory_vtable = image.find_vtable(".?AVCSoundsystemProcessorFactory@@");
+    auto **vtable         = image.find_vtable("CConvolutionAudioProcessor");
+    auto **factory_vtable = image.find_vtable("CSoundsystemProcessorFactory");
     if (vtable == nullptr || factory_vtable == nullptr)
     {
         return;
@@ -310,7 +309,7 @@ void VMix::find_convolver()
     // This function gets the convolver first, and its offset comes right after these bytes.
     constexpr auto GET_CONVOLVER = std::to_array<std::uint8_t>({0x48, 0x8B, 0x81});
 
-    auto         *code = (const std::uint8_t *)vtable[TAIL_FRAMES_INDEX];
+    auto         *code = (std::uint8_t *)vtable[TAIL_FRAMES_INDEX];
     std::uint32_t offset{};
     std::memcpy(&offset, code + GET_CONVOLVER.size(), sizeof(offset));
     if (!std::ranges::equal(GET_CONVOLVER, std::span{code, GET_CONVOLVER.size()}))
@@ -331,7 +330,7 @@ void VMix::find_convolver()
     constexpr auto SET_TAIL_BLOCKS = std::to_array<std::uint8_t>({0xC1, 0xF8, 0x09, 0x89, 0x43});
 
     auto     *start    = find_function_start(uses.front());
-    std::span function = {(const std::uint8_t *)start, (const std::uint8_t *)uses.front()};
+    std::span function = {(std::uint8_t *)start, (std::uint8_t *)uses.front()};
     auto      set_tail = std::ranges::search(function, SET_TAIL_BLOCKS);
     if (set_tail.empty())
     {
@@ -355,15 +354,21 @@ void VMix::find_convolver()
     }
 }
 
-SchemaClass *VMix::find_class(std::string_view name) const
+SchemaClass *VMix::find_class(std::string_view name)
 {
+    auto known = m_schema_classes.find(name);
+    if (known != m_schema_classes.end())
+    {
+        return known->second;
+    }
+
     // Other tables have the name too, but only this one has a size and fields after it.
     Image64 image{(HMODULE)m_library.module()};
     for (auto &&text : image.find_strings(name))
     {
         for (auto &&pointer : image.find_pointers(text))
         {
-            auto *info = (SchemaClass *)((std::byte *)pointer - offsetof(SchemaClass, name));
+            auto *info = (SchemaClass *)(pointer - offsetof(SchemaClass, name));
             if (image.contains(info)
                 && image.contains(info + 1)
                 && info->size != 0
@@ -372,6 +377,8 @@ SchemaClass *VMix::find_class(std::string_view name) const
                 && image.contains(info->fields + info->field_count)
                 && image.contains(info->fields->name))
             {
+                m_schema_classes.emplace(name, info);
+
                 return info;
             }
         }
@@ -380,7 +387,7 @@ SchemaClass *VMix::find_class(std::string_view name) const
     return nullptr;
 }
 
-std::optional<std::size_t> VMix::find_offset(const SchemaClass *info, std::string_view setting) const
+std::optional<std::size_t> VMix::find_offset(const SchemaClass *info, std::string_view setting)
 {
     if (info == nullptr)
     {
@@ -436,18 +443,24 @@ std::optional<std::size_t> VMix::find_offset(const SchemaClass *info, std::strin
     return {};
 }
 
-std::optional<std::uint8_t> VMix::find_choice(std::string_view name) const
+std::optional<std::uint8_t> VMix::find_choice(std::string_view name)
 {
+    auto known = m_choices.find(name);
+    if (known != m_choices.end())
+    {
+        return known->second;
+    }
+
     Image64 image{(HMODULE)m_library.module()};
     for (auto &&text : image.find_strings(name))
     {
         for (auto &&pointer : image.find_pointers(text))
         {
             // The number comes right after the name.
-            auto value = *((const std::int64_t *)pointer + 1);
+            auto value = *((std::int64_t *)pointer + 1);
             if (value >= 0 && value <= UINT8_MAX)
             {
-                return (std::uint8_t)value;
+                return m_choices.emplace(name, (std::uint8_t)value).first->second;
             }
         }
     }
@@ -455,7 +468,7 @@ std::optional<std::uint8_t> VMix::find_choice(std::string_view name) const
     return {};
 }
 
-std::optional<MixGraph> VMix::prepare(const Graph &graph) const
+std::optional<MixGraph> VMix::prepare(const Graph &graph)
 {
     if (graph.effects.empty() || graph.effects.size() > MAX_PROCESSOR_COUNT)
     {

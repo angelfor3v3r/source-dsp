@@ -49,27 +49,34 @@ function(source_dsp_apply_common_config target)
     target_include_directories(${target} PRIVATE src)
 endfunction()
 
-# Half-Life is 32-bit, so this program that loads its engine has to be too. CMake can only build for one of them at a time, so call the compiler here.
+# CMake can only build for 32-bit or 64-bit at a time, so this calls the compiler for the 32-bit programs. Extra arguments go to the compiler.
+function(source_dsp_add_32_bit output source)
+    get_filename_component(directory "${output}" DIRECTORY)
+    add_custom_command(OUTPUT "${output}"
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "${directory}"
+        # In a Visual Studio prompt, this has the 64-bit libraries.
+        COMMAND "${CMAKE_COMMAND}" -E env --unset=LIB
+            "${CMAKE_CXX_COMPILER}" --target=i686-pc-windows-msvc -std=c++23 -O2 ${SOURCE_DSP_WARNING_FLAGS}
+            -DNOMINMAX -DUNICODE -D_UNICODE -DWIN32_LEAN_AND_MEAN -D_MT -Xclang --dependent-lib=libcmt
+            "-I${CMAKE_CURRENT_SOURCE_DIR}/src" "${CMAKE_CURRENT_SOURCE_DIR}/${source}"
+            -MMD -MT "${output}" -MF "${output}.d" -fuse-ld=lld ${ARGN} -o "${output}"
+        DEPENDS "${source}"
+        # The headers it includes.
+        DEPFILE "${output}.d"
+        COMMENT "Building ${source} for 32-bit"
+        VERBATIM)
+endfunction()
+
+# Half-Life is 32-bit, so this program that loads its engine has to be too.
 set(SOURCE_DSP_GOLDSRC_HELPER "${CMAKE_CURRENT_BINARY_DIR}/generated/goldsrc_helper.exe")
-add_custom_command(OUTPUT "${SOURCE_DSP_GOLDSRC_HELPER}"
-    COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/generated"
-    # In a Visual Studio prompt, this has the 64-bit libraries.
-    COMMAND "${CMAKE_COMMAND}" -E env --unset=LIB
-        "${CMAKE_CXX_COMPILER}" --target=i686-pc-windows-msvc -std=c++23 -O2 ${SOURCE_DSP_WARNING_FLAGS}
-        -DNOMINMAX -DUNICODE -D_UNICODE -DWIN32_LEAN_AND_MEAN -D_MT -Xclang --dependent-lib=libcmt
-        "-I${CMAKE_CURRENT_SOURCE_DIR}/src" "${CMAKE_CURRENT_SOURCE_DIR}/src/goldsrc_helper/main.cpp"
-        -MMD -MT "${SOURCE_DSP_GOLDSRC_HELPER}" -MF "${SOURCE_DSP_GOLDSRC_HELPER}.d"
-        -fuse-ld=lld -Wl,/subsystem:windows -lavrt -o "${SOURCE_DSP_GOLDSRC_HELPER}"
-    DEPENDS src/goldsrc_helper/main.cpp
-    # The headers it includes.
-    DEPFILE "${SOURCE_DSP_GOLDSRC_HELPER}.d"
-    COMMENT "Building the 32-bit helper for Half-Life"
-    VERBATIM)
+source_dsp_add_32_bit("${SOURCE_DSP_GOLDSRC_HELPER}" src/goldsrc_helper/main.cpp -Wl,/subsystem:windows -lavrt)
 
 add_library(source_dsp_engine STATIC
     "${SOURCE_DSP_GOLDSRC_HELPER}"
     src/engine/active_random.cpp
     src/engine/active_random.hpp
+    src/engine/decoder.cpp
+    src/engine/decoder.hpp
     src/engine/engine.cpp
     src/engine/engine.hpp
     src/engine/graph_file.cpp
@@ -233,7 +240,10 @@ endif ()
 if (SOURCE_DSP_BUILD_TESTS)
     enable_testing()
     include(GoogleTest)
+    set(SOURCE_DSP_SCANNED_DLL "${CMAKE_CURRENT_BINARY_DIR}/generated/scanned_dll.dll")
+    source_dsp_add_32_bit("${SOURCE_DSP_SCANNED_DLL}" test/scanned_dll.cpp -shared)
     add_executable(source_dsp_tests
+        "${SOURCE_DSP_SCANNED_DLL}"
         src/plugin/change_checker.cpp
         src/plugin/history.cpp
         src/plugin/parameters.cpp
@@ -260,6 +270,7 @@ if (SOURCE_DSP_BUILD_TESTS)
         "${vst3sdk_SOURCE_DIR}/public.sdk/source/vst/hosting/hostclasses.cpp"
         PROPERTIES COMPILE_OPTIONS -w)
     source_dsp_apply_common_config(source_dsp_tests)
+    target_compile_definitions(source_dsp_tests PRIVATE SOURCE_DSP_SCANNED_DLL="${SOURCE_DSP_SCANNED_DLL}")
     target_link_libraries(source_dsp_tests PRIVATE source_dsp_effect sdk psapi Zydis::Zydis GTest::gtest_main)
     gtest_discover_tests(source_dsp_tests)
 

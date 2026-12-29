@@ -1,9 +1,11 @@
 // These run the real engine, so they skip without Team Fortress 2.
 
+#include "effect/block.hpp"
 #include "effect/catalog.hpp"
 #include "effect/delay.hpp"
 #include "effect/effect.hpp"
 #include "effect/effect_order.hpp"
+#include "effect/fading_slot.hpp"
 #include "effect/filter.hpp"
 #include "effect/low_rates.hpp"
 #include "effect/presets.hpp"
@@ -12,6 +14,7 @@
 #include "effect/tremolo.hpp"
 #include "effect/voice.hpp"
 #include "engine/engine.hpp"
+#include "engine/steam.hpp"
 #include "engine/voice_codec.hpp"
 #include "helpers.hpp"
 #include "utility.hpp"
@@ -112,6 +115,7 @@ TEST_F(EffectTest, ReportsExactLatency)
         auto  output = run(input);
         auto  delay  = (std::size_t)m_effect->latency();
         float largest_error{};
+
         // Leaves out the edges, where the resampler rings.
         for (std::size_t i = 4000; i + delay + 4000 < output[0].size(); ++i)
         {
@@ -129,6 +133,7 @@ TEST_F(EffectTest, PlacesEchoes)
     for (auto &&sample_rate : SAMPLE_RATES)
     {
         auto input = make_silence((std::size_t)sample_rate * 3);
+
         // A short burst, so the resampler keeps most of it.
         std::fill_n(input[0].begin() + 100, (std::size_t)(sample_rate * 0.002), 0.5f);
         std::ranges::copy(input[0], input[1].begin());
@@ -137,6 +142,7 @@ TEST_F(EffectTest, PlacesEchoes)
             sample_rate,
             {.preset = 0, .delay = {.mode = DelayMode::Standard, .time_milliseconds = 300.0f, .feedback = 0.5f, .filter = DelayFilter::Off}}
         );
+
         // Lets the delay fade in first.
         run(make_silence((std::size_t)sample_rate));
         auto standard = run(input);
@@ -370,6 +376,7 @@ TEST_F(EffectTest, ForgetsEchoesWhenDelayIsOff)
 
     auto silence = make_silence(44100);
     auto input   = silence;
+
     // Plays until the end, so the delay is switched off in the middle of an echo.
     std::ranges::fill(input[0], 0.5f);
     input[1] = input[0];
@@ -479,6 +486,7 @@ TEST_F(EffectTest, RackEffectsDoTheirJob)
         RackSettings pitch{.has_pitch = true, .semitones = semitones};
         auto         shifted = render(pitch)[0];
         auto         note    = 440.0 * std::exp2(semitones / 12.0f);
+
         // The engine's pitch shifter is up to about a semitone out of tune.
         for (auto &&wrong_note : {note * 0.8, note * 1.25})
         {
@@ -514,7 +522,7 @@ TEST_F(EffectTest, ReverbKeepsItsLevel)
     click[0][4410] = 0.5f;
     click[1][4410] = 0.5f;
 
-    auto level = [](std::span<const float> audio) noexcept
+    auto level = [](std::span<float> audio) noexcept
     {
         double total{};
         for (auto &&sample : audio)
@@ -807,6 +815,7 @@ TEST_F(EffectTest, EchoEffectsBuildUpOnTheBeat)
             .drive_decibels    = drive_decibels
         };
         m_effect->prepare(44100.0, {.preset = 0, .delay = delay, .seed = seed});
+
         // The effects fade in over the first block, and the chorus moves both sides together at first.
         run(make_silence(DELAY_FRAMES * 3));
 
@@ -815,6 +824,7 @@ TEST_F(EffectTest, EchoEffectsBuildUpOnTheBeat)
 
     auto plain    = render(0.0f, 0.0f, 0.0f);
     auto diffused = render(1.0f, 0.0f, 0.0f);
+
     // High feedback gets limited, which would hide echoes that fade too slowly.
     auto half       = render(0.5f, 0.0f, 0.0f, 0.5f);
     auto half_plain = render(0.0f, 0.0f, 0.0f, 0.5f);
@@ -870,6 +880,7 @@ TEST_F(EffectTest, EchoEffectsBuildUpOnTheBeat)
     {
         auto expected = echo(plain, i).middle;
         EXPECT_NEAR(echo(driven, i).middle, expected, 44.1 * 2.0) << i;
+
         // After that, each one is so long that it runs into the next.
         if (i <= 2)
         {
@@ -890,6 +901,7 @@ TEST_F(EffectTest, DriveKeepsOldEchoesAtTheirLevel)
         };
         m_effect->prepare(44100.0, {.preset = 0, .delay = delay});
         run(input);
+
         // Lets the end of the original sound out, so only echoes are left.
         run(make_silence(5000));
         delay.drive_decibels = drive_after;
@@ -941,6 +953,98 @@ TEST_F(EffectTest, EchoesNeverGrow)
             }
         }
     }
+}
+
+// Small buffers play the old input for a new preset in pieces, which can't change the sound.
+TEST_F(EffectTest, SoundsTheSameWithEveryBufferSize)
+{
+    constexpr std::size_t FRAME_COUNT  = 44800;
+    constexpr std::size_t CHANGE_FRAME = 22400;
+
+    auto tone = make_tone(FRAME_COUNT, 24000, 0.25f, 440.0);
+    auto play = [&](std::size_t slot, std::size_t buffer_size)
+    {
+        auto output = make_silence(FRAME_COUNT);
+        m_effect->prepare(ENGINE_SAMPLE_RATE, {});
+        for (std::size_t i{}; i < FRAME_COUNT; i += buffer_size)
+        {
+            if (i == CHANGE_FRAME)
+            {
+                m_effect->set({.preset = slot});
+            }
+
+            m_effect->process({tone[0].data() + i, tone[1].data() + i}, {output[0].data() + i, output[1].data() + i}, buffer_size);
+        }
+
+        return output;
+    };
+
+    auto &catalog = m_effect->catalog();
+    for (std::size_t i = 1; i < PRESET_SLOT_COUNT; ++i)
+    {
+        if (catalog[i].is_available && !catalog[i].is_room && catalog[i].mix == nullptr)
+        {
+            EXPECT_TRUE(play(i, 64) == play(i, 448)) << catalog.title(i);
+        }
+    }
+}
+
+// A new preset plays the old sound first, while newer sound keeps coming in. We found that this could replace the oldest part before it was played.
+TEST_F(EffectTest, NewPresetsPlayTheOldSoundInOrder)
+{
+    // Preset 0 is always off.
+    constexpr auto *PRESETS = "{ 0 LINEAR 0.2 0.7 0 0 80 0.5 { DLY PLAIN 300 0.8 1 LP 3000 0 LO 0 0 0 } }"
+                              "{ 1 LINEAR 0.2 0.7 0 0 80 0.5 { DLY PLAIN 300 0.8 1 LP 3000 0 LO 0 0 0 } }";
+
+    auto engine = Engine::load(find_engine_directory().value(), {PRESETS});
+    ASSERT_TRUE(engine) << engine.error();
+
+    constexpr std::size_t CHANGE_BLOCK = 100;
+    constexpr std::size_t FIRST_BLOCK  = CHANGE_BLOCK - FadingSlot::TAIL_REPLAY_BLOCKS;
+
+    // This starts with the oldest block that a new preset gets, and never waits.
+    auto       expected_slot = engine.value()->allocate(1);
+    FadingSlot slot{*engine.value(), 1, FadingSlot::TAIL_REPLAY_BLOCKS};
+
+    Random      random{};
+    std::size_t compared_blocks{};
+    for (std::size_t i{}; i < CHANGE_BLOCK * 2; ++i)
+    {
+        Block block{};
+        for (auto &&frame : block)
+        {
+            frame = {.left = random.next(-8000, 8000), .right = random.next(-8000, 8000)};
+        }
+
+        auto input    = block;
+        auto expected = block;
+        if (i == FIRST_BLOCK)
+        {
+            fade_in(expected);
+        }
+
+        if (i >= FIRST_BLOCK)
+        {
+            engine.value()->process(expected_slot, expected);
+        }
+
+        if (i == CHANGE_BLOCK)
+        {
+            slot.start(1);
+        }
+
+        bool is_done = i > CHANGE_BLOCK && !slot.is_fading();
+        slot.process(block);
+        if (is_done)
+        {
+            ASSERT_NE(block, input) << i;
+            ASSERT_EQ(block, expected) << i;
+            ++compared_blocks;
+        }
+    }
+
+    EXPECT_GT(compared_blocks, CHANGE_BLOCK / 2);
+    engine.value()->release(expected_slot);
 }
 
 // Every change makes a new reverb, which has no sound in it yet. We found that this cut off the old one's tail.
@@ -1227,6 +1331,7 @@ TEST_F(EffectTest, FilterFollowsItsSlope)
     {
         auto slope = (Slope)i;
         auto cut   = -6.0f * (float)(i + 1);
+
         // The slope takes a while to get this steep, so this is only close enough to tell them apart.
         EXPECT_NEAR(response(FilterKind::Lowpass, slope, 4000.0) - response(FilterKind::Lowpass, slope, 2000.0), cut, 3.0f) << i;
         EXPECT_NEAR(response(FilterKind::Highpass, slope, 250.0) - response(FilterKind::Highpass, slope, 500.0), cut, 3.0f) << i;
@@ -1388,6 +1493,7 @@ TEST_F(EffectTest, TremoloMovesTheVolume)
             EXPECT_NEAR(lowest, 0.5f * (1.0f - depth), 0.02f) << (std::int32_t)waveform;
             EXPECT_NEAR(highest, 0.5f, 0.02f) << (std::int32_t)waveform;
             EXPECT_NEAR(rise_count, 4, 1) << (std::int32_t)waveform;
+
             // A square jumps by the whole depth in the engine.
             EXPECT_LT(largest_step, 0.015f) << (std::int32_t)waveform;
             EXPECT_NEAR(output[1][60000], -output[0][60000], 0.001f);
@@ -1406,6 +1512,7 @@ TEST_F(EffectTest, MixesTheRoomInByDistance)
     input[1][4410] = 0.5f;
 
     EffectSettings settings{.preset = (std::size_t)(tunnel - KNOWN_PRESETS.begin())};
+
     // Returns the reverb after the click.
     auto tail = [&](std::optional<SoundPosition> position)
     {

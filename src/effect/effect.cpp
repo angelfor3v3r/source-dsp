@@ -231,6 +231,12 @@ void Effect::push(ConstChannelPointers input, std::size_t frame_count)
             m_block_size = 0;
         }
     }
+
+    // With a small buffer, most calls only fill up the block. Playing some of the old input in those leaves less work for the one that runs it.
+    if (m_preset_slot)
+    {
+        m_preset_slot->replay(m_block_size);
+    }
 }
 
 Effect::Changes Effect::changes_between(const EffectOrder &before, const EffectOrder &after)

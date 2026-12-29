@@ -648,7 +648,7 @@ void PLUGIN_API Controller::onDataExchangeBlocksReceived(Vst::DataExchangeUserCo
     {
         if (block.size >= sizeof(DisplayBlock))
         {
-            auto &display_block = *(const DisplayBlock *)block.data;
+            auto &display_block = *(DisplayBlock *)block.data;
             m_display_view->push(display_block.frames, display_block.sample_rate);
         }
     }

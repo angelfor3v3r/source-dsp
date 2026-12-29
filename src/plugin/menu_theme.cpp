@@ -30,6 +30,7 @@ constexpr auto ITEM_INDENT    = 18;
 constexpr auto MARK_INDENT    = 2;
 constexpr auto TOOLTIP_WIDTH  = 320;
 constexpr auto TOOLTIP_OFFSET = 20;
+
 // Longer menus get another column, so they don't go from the top of the screen to the bottom.
 constexpr auto MENU_HEIGHT = 0.65;
 
@@ -97,7 +98,7 @@ LRESULT CALLBACK MenuTheme::on_message(HWND window, UINT message, WPARAM wparam,
 
     case WM_DRAWITEM:
     {
-        auto &drawn = *(const DRAWITEMSTRUCT *)lparam;
+        auto &drawn = *(DRAWITEMSTRUCT *)lparam;
         if (drawn.CtlType == ODT_MENU)
         {
             self.draw(drawn);
@@ -110,7 +111,7 @@ LRESULT CALLBACK MenuTheme::on_message(HWND window, UINT message, WPARAM wparam,
 
     case WM_NOTIFY:
     {
-        auto &notification = *(const NMHDR *)lparam;
+        auto &notification = *(NMHDR *)lparam;
         if (notification.code == TTN_SHOW)
         {
             self.style_tooltip(notification.hwndFrom);
@@ -134,6 +135,7 @@ LRESULT CALLBACK MenuTheme::on_message(HWND window, UINT message, WPARAM wparam,
 void MenuTheme::set_zoom(double zoom) noexcept
 {
     m_zoom = zoom;
+
     // The tooltip gets its font the next time it shows.
     m_tooltip = nullptr;
 }
@@ -164,6 +166,7 @@ void MenuTheme::style(HMENU menu) noexcept
         info.dwTypeData = text.data();
         info.cch        = text.size();
         GetMenuItemInfo(menu, i, TRUE, &info);
+
         // A submenu that opens again is already done.
         if ((info.fType & (MFT_SEPARATOR | MFT_OWNERDRAW)) != 0)
         {
@@ -295,6 +298,7 @@ void MenuTheme::place_tooltip(HWND tooltip) const noexcept
     auto offset = (LONG)scale(TOOLTIP_OFFSET);
     auto left   = std::max(screen.left, std::min(cursor.x, screen.right - width));
     auto top    = cursor.y + offset + height <= screen.bottom ? cursor.y + offset : cursor.y - height - offset / 2;
+
     // DAWs can keep the plugin's window on top, so the tooltip has to be as well.
     SetWindowPos(tooltip, HWND_TOPMOST, left, top, width, height, SWP_NOACTIVATE);
 }
@@ -308,7 +312,7 @@ SIZE MenuTheme::measure(const Item &item) const noexcept
     SelectObject(dc, previous);
     ReleaseDC(m_window, dc);
 
-    return {size.cx + scale(ITEM_INDENT * 2), size.cy + scale(ROW_PADDING * 2)};
+    return {.cx = size.cx + scale(ITEM_INDENT * 2), .cy = size.cy + scale(ROW_PADDING * 2)};
 }
 
 void MenuTheme::draw(const DRAWITEMSTRUCT &drawn) const noexcept

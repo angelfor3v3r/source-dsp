@@ -182,7 +182,7 @@ TEST_F(SteamTest, SkipsLibrariesWithABrokenPath)
 // Two packages with one app each. The numbers outside of `appids` aren't apps.
 auto make_packages()
 {
-    auto number  = [](std::uint32_t value) noexcept { return std::string{(const char *)&value, sizeof(value)}; };
+    auto number  = [](std::uint32_t value) noexcept { return std::string{(char *)&value, sizeof(value)}; };
     auto package = [&](std::uint32_t id, std::uint32_t app)
     {
         return number(id)

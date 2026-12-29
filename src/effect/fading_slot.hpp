@@ -65,6 +65,10 @@ public:
     // The same, but for the start of playback. The next sound doesn't fade in, so none of it is lost.
     void restart();
 
+    // Plays some of the old input early, so the next `process` has less left to do. `frame_count` is how much of the next block there is so far. This
+    // doesn't change the sound.
+    void replay(std::size_t frame_count);
+
     void process(Block &block);
 
 private:
@@ -82,6 +86,9 @@ private:
     InputHistory                        m_history;
     std::size_t                         m_replay_blocks{};
     std::optional<InputHistory::Replay> m_replay{};
+
+    // How many blocks of old input it played since the last `process`.
+    std::size_t m_replayed_blocks{};
 
     // Set when a slot replaces another one without any old input to play, but not for the first, so sound isn't lost at the start of playback.
     bool m_is_fresh{};

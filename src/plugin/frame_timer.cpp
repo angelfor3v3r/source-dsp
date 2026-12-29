@@ -83,6 +83,7 @@ void FrameTimer::stop() noexcept
 void FrameTimer::show_frame()
 {
     m_is_posted.store(false);
+
     // This can still arrive after a stop.
     if (m_is_running.load())
     {

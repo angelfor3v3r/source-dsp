@@ -13,6 +13,8 @@
 #include <cstdint>
 #include <expected>
 #include <filesystem>
+#include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <span>
@@ -23,6 +25,8 @@
 
 namespace source_dsp
 {
+
+class Image64;
 
 struct MixEffect
 {
@@ -254,8 +258,8 @@ public:
     // `bin_directory` holds the game's `soundsystem.dll` and `tier0.dll`. This is slow and allocates, so never call it on an audio thread.
     [[nodiscard]] static std::expected<std::shared_ptr<VMix>, std::string> load(const std::filesystem::path &bin_directory);
 
-    // Returns nothing if the graph has an effect or a setting that this plugin doesn't know.
-    std::optional<MixGraph> prepare(const Graph &graph) const;
+    // Returns nothing if the graph has an effect or a setting that this plugin doesn't know. Only one thread can use this at a time.
+    std::optional<MixGraph> prepare(const Graph &graph);
 
     // `values` replaces the graph's own. Chains can't outlive this.
     std::unique_ptr<MixChain> create(const MixGraph &graph, const PresetValues &values, std::uint32_t seed) const;
@@ -281,16 +285,20 @@ private:
         std::vector<Setting> settings{};
     };
 
-    SchemaClass                *find_class(std::string_view name) const;
-    std::optional<std::size_t>  find_offset(const SchemaClass *info, std::string_view setting) const;
-    std::optional<std::uint8_t> find_choice(std::string_view name) const;
+    SchemaClass                *find_class(std::string_view name);
+    std::optional<std::size_t>  find_offset(const SchemaClass *info, std::string_view setting);
+    std::optional<std::uint8_t> find_choice(std::string_view name);
 
     // Finds what convolution reverbs need. Without it, `prepare` returns nothing for them.
-    void find_convolver();
+    void find_convolver(Image64 &image);
 
     Library                               m_library{};
     std::array<Class, MIX_EFFECTS.size()> m_classes{};
     LoadRecordingFn                       m_load_recording{};
+
+    // What was found so far, since each search goes over the whole DLL and most graphs need the same ones.
+    std::map<std::string, SchemaClass *, std::less<>> m_schema_classes{};
+    std::map<std::string, std::uint8_t, std::less<>>  m_choices{};
 
     // Both are counted from the start of the effect.
     std::size_t m_convolver_offset{};

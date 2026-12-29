@@ -163,11 +163,6 @@ TEST_F(VMixTest, PlaysTheWholeRecording)
         GTEST_SKIP() << "Deadlock isn't installed.";
     }
 
-    constexpr std::int32_t CLICK = 20000;
-
-    // The game works on this many samples at once.
-    constexpr std::size_t LATE_BY = BLOCK_FRAMES * 4;
-
     constexpr auto FLAT_KNOBS = std::to_array<std::pair<std::string_view, float>>({{"Volume", 0.0f}, {"Low", 0.0f}, {"Mid", 0.0f}, {"High", 0.0f}});
 
     std::size_t recording_count{};
@@ -192,11 +187,16 @@ TEST_F(VMixTest, PlaysTheWholeRecording)
             }
         }
 
+        // The game works on this many samples at once.
+        constexpr std::size_t LATE_BY = BLOCK_FRAMES * 4;
+
         // The game stops the last bit early by as much as it's late, so this ends there too.
         auto                     &recording = *preset.graph.recordings[0];
         std::vector<StereoSample> sound(recording.left.size() / BLOCK_FRAMES * BLOCK_FRAMES);
         ASSERT_GT(sound.size(), LATE_BY);
-        sound[0] = {.left = CLICK, .right = -CLICK};
+
+        constexpr std::int32_t CLICK = 20000;
+        sound[0]                     = {.left = CLICK, .right = -CLICK};
         ASSERT_TRUE(preset.mix->try_graph(preset.graph, values, sound));
 
         std::int32_t largest_difference{};

@@ -293,6 +293,7 @@ TEST_F(ProcessorTest, AlignsDryAndLowQuality)
         for (auto &&[rate, delay] : {std::pair<double, std::size_t>{0.0, 101}, {0.5, 101}, {1.0, 0}})
         {
             values[Parameter::QualityRate] = rate;
+
             // The filters' 93 samples at 44.1 kHz are 101.2 at 48 kHz, which gives an error of 0.003. A whole sample off would be at least 0.009.
             EXPECT_LT(largest_error(values, 1.0f, delay), 0.004f) << mix << " " << rate;
         }

@@ -44,10 +44,10 @@ namespace source_dsp
 namespace
 {
 
-constexpr auto PRESET_PATH = "scripts/dsp_presets.txt";
+constexpr auto *PRESET_PATH = "scripts/dsp_presets.txt";
 
 // A preset that does nothing.
-constexpr auto EMPTY_SETTINGS = "LINEAR 0.2 0.7 0 0 80 0.5 { 0 } ";
+constexpr auto *EMPTY_SETTINGS = "LINEAR 0.2 0.7 0 0 80 0.5 { 0 } ";
 
 // In the order of `PresetGame`. A path that isn't a VPK file is the preset file itself, and Half-Life doesn't have one.
 constexpr std::array<PresetSource, PRESET_GAME_COUNT> PRESET_SOURCES{{
@@ -342,15 +342,14 @@ auto read_rooms()
 // Loud, then quiet, then silent, so gates and tails count too.
 auto make_test_sound(std::size_t frame_count)
 {
-    constexpr std::int32_t LOUD  = 29000;
-    constexpr std::int32_t QUIET = 1000;
-
     Random                    random{};
     std::vector<StereoSample> sound(frame_count);
     for (std::size_t i{}; i < frame_count * 3 / 4; ++i)
     {
-        auto level = i < frame_count / 2 ? LOUD : QUIET;
-        sound[i]   = {.left = random.next(-level, level), .right = random.next(-level, level)};
+        constexpr std::int32_t LOUD  = 29000;
+        constexpr std::int32_t QUIET = 1000;
+        auto                   level = i < frame_count / 2 ? LOUD : QUIET;
+        sound[i]                     = {.left = random.next(-level, level), .right = random.next(-level, level)};
     }
 
     return sound;
@@ -358,7 +357,7 @@ auto make_test_sound(std::size_t frame_count)
 
 auto hash_sound(std::span<StereoSample> sound) noexcept
 {
-    return std::hash<std::string_view>{}({(const char *)sound.data(), sound.size_bytes()});
+    return std::hash<std::string_view>{}({(char *)sound.data(), sound.size_bytes()});
 }
 
 auto to_text(std::span<Entry> entries) noexcept

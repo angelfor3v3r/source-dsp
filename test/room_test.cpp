@@ -128,13 +128,13 @@ TEST_F(RoomTest, IsAsLateAsItSays)
 
     constexpr std::size_t FRAME_COUNT = BLOCK_FRAMES * 12;
     constexpr std::size_t PULSE_FRAME = 1000;
-    constexpr auto        PULSE_WIDTH = 20.0;
 
     std::vector<float> audio(FRAME_COUNT);
     for (std::size_t i{}; i < FRAME_COUNT; ++i)
     {
-        auto distance = ((double)i - (double)PULSE_FRAME) / PULSE_WIDTH;
-        audio[i]      = (float)(0.5 * std::exp(-distance * distance));
+        constexpr auto PULSE_WIDTH = 20.0;
+        auto           distance    = ((double)i - (double)PULSE_FRAME) / PULSE_WIDTH;
+        audio[i]                   = (float)(0.5 * std::exp(-distance * distance));
     }
 
     auto right = audio;

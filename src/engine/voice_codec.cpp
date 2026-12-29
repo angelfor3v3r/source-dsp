@@ -124,8 +124,7 @@ public:
     void send(std::span<std::int16_t> samples, bool is_lost) override
     {
         std::array<char, PACKET_BYTES> packet{};
-        auto                           byte_count =
-            m_codec->compress((const char *)samples.data(), (std::int32_t)samples.size(), packet.data(), (std::int32_t)packet.size(), false);
+        auto byte_count = m_codec->compress((char *)samples.data(), (std::int32_t)samples.size(), packet.data(), packet.size(), false);
 
         // The game's version can't fill gaps like CELT does, so a lost packet is silent.
         std::ranges::fill(samples, (std::int16_t)0);

@@ -15,13 +15,14 @@ namespace source_dsp
 namespace
 {
 
-// How much old input a new preset plays during each block, so the audio thread never has to do all of it at once.
+// How many blocks of old input a new preset plays during each block, so the audio thread never has to do all of it at once.
 constexpr std::size_t REPLAY_SPEED = 8;
 
 } // namespace
 
 FadingSlot::FadingSlot(Engine &engine, std::int32_t preset, std::size_t replay_blocks) :
-    m_engine{engine}, m_preset{preset}, m_slot{engine.allocate(preset)}, m_history{replay_blocks}, m_replay_blocks{replay_blocks}
+    // A long replay starts one block late. Without room for one more, that block would replace the oldest one it needs.
+    m_engine{engine}, m_preset{preset}, m_slot{engine.allocate(preset)}, m_history{replay_blocks + 1}, m_replay_blocks{replay_blocks}
 {}
 
 FadingSlot::~FadingSlot() // NOLINT(bugprone-exception-escape)
@@ -42,6 +43,9 @@ void FadingSlot::start(std::int32_t preset, std::optional<SlotLevels> levels)
     m_faded_blocks    = 0;
     m_replay          = m_history.replay(m_replay_blocks);
     m_is_fresh        = m_history.is_done(m_replay.value());
+
+    // Starting a preset is slow already, so a long replay waits for the next block.
+    m_replayed_blocks = m_history.remaining(m_replay.value()) > REPLAY_SPEED ? REPLAY_SPEED : 0;
 }
 
 void FadingSlot::reset(std::int32_t preset, std::optional<SlotLevels> levels)
@@ -62,16 +66,23 @@ void FadingSlot::restart()
     m_is_fresh = false;
 }
 
+void FadingSlot::replay(std::size_t frame_count)
+{
+    auto block_count = REPLAY_SPEED * frame_count / BLOCK_FRAMES;
+    for (; m_replay && m_replayed_blocks < block_count && !m_history.is_done(m_replay.value()); ++m_replayed_blocks)
+    {
+        auto old_input = m_history.take(m_replay.value());
+        run(m_slot, m_levels, old_input);
+    }
+}
+
 void FadingSlot::process(Block &block)
 {
     auto input = block;
     if (m_replay)
     {
-        for (std::size_t i{}; i < REPLAY_SPEED && !m_history.is_done(m_replay.value()); ++i)
-        {
-            auto old_input = m_history.take(m_replay.value());
-            run(m_slot, m_levels, old_input);
-        }
+        replay(BLOCK_FRAMES);
+        m_replayed_blocks = 0;
 
         if (!m_history.is_done(m_replay.value()))
         {

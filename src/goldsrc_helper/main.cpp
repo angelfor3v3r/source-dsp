@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <cstring>
 #include <cwchar>
+
 // clang-format off
 #include <Windows.h>
 #include <avrt.h>
