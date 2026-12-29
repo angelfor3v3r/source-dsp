@@ -9,6 +9,7 @@
 #include "engine/steam.hpp"
 #include "engine/vmix.hpp"
 #include "engine/vpk.hpp"
+#include "preset_values.hpp"
 #include "presets.hpp"
 #include "room_chain.hpp"
 #include "utility.hpp"
@@ -576,6 +577,57 @@ auto choose_name(const Entry &entry)
     return std::format("Preset {}", entry.index);
 }
 
+// Collects the effects that can be added to each engine's presets. Their values come from the first preset that has them.
+void find_additions(std::span<CatalogPreset> presets)
+{
+    // The first two make their own sound instead of changing the one they get, and the last one needs a recording.
+    constexpr std::array NOT_ADDABLE{ProcessorType::Oscillator, ProcessorType::MixOscillator, ProcessorType::MixConvolution};
+
+    auto name = [](auto &&addition) noexcept { return effect_name(addition.type); };
+
+    // Source 2's games each have their own engine.
+    std::map<std::pair<VMix *, bool>, std::shared_ptr<std::vector<AddableEffect>>> engines{};
+    for (auto &&preset : presets)
+    {
+        if (!preset.is_available)
+        {
+            continue;
+        }
+
+        auto &additions = engines[{preset.mix.get(), preset.is_room}];
+        if (additions == nullptr)
+        {
+            additions = std::make_shared<std::vector<AddableEffect>>();
+        }
+
+        auto &effects = preset.effects;
+        for (std::size_t i{}; i < effects.types.size(); ++i)
+        {
+            auto type     = effects.types[i];
+            bool is_known = std::ranges::contains(*additions, effect_name(type), name);
+            if (type == ProcessorType::None || is_known || std::ranges::contains(NOT_ADDABLE, type))
+            {
+                continue;
+            }
+
+            auto &addition = additions->emplace_back(type, effects.values.processors[i]);
+            if (preset.mix != nullptr)
+            {
+                addition.settings = preset.graph.settings[i];
+                addition.mix      = preset.graph.mixes[i];
+            }
+        }
+
+        effects.additions              = additions;
+        preset.graph.effects.additions = additions;
+    }
+
+    for (auto &&additions : engines | std::views::values)
+    {
+        std::ranges::sort(*additions, {}, name);
+    }
+}
+
 } // namespace
 
 std::span<const PresetSource> preset_sources() noexcept
@@ -863,6 +915,8 @@ Catalog::Catalog(const GameFiles &files, const std::filesystem::path &bin_direct
             ++free_slot;
         }
     }
+
+    find_additions(m_slots);
 
     std::map<std::tuple<PresetGame, std::string>, std::vector<CatalogPreset *>> names{};
     for (auto &&preset : m_slots)

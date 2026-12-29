@@ -289,7 +289,6 @@ void Voice::SpeexRate::lower(std::span<StereoSample> khz22, Queue &khz8)
     }
 }
 
-// A straight line between two samples leaves some of the harshness in, like the engine does when it doubles a rate.
 void Voice::SpeexRate::raise(std::span<StereoSample> khz8, Queue &khz11) noexcept
 {
     for (auto &&frame : khz8)

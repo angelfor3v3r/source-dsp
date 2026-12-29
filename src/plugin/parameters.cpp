@@ -158,6 +158,35 @@ std::optional<PluginState> read_state(IBStream *stream)
         state.edits.emplace_back(edit);
     }
 
+    // Older versions don't have this part.
+    for (auto &&edit : state.edits)
+    {
+        int32 added_count{};
+        if (!streamer.readInt32(added_count))
+        {
+            return state;
+        }
+
+        for (int32 i{}; i < added_count; ++i)
+        {
+            int32 type{};
+            int32 place{};
+            if (!streamer.readInt32(type) || !streamer.readInt32(place))
+            {
+                return state;
+            }
+
+            if (i < (int32)MAX_PROCESSOR_COUNT)
+            {
+                edit.values.added[(std::size_t)i] = (ProcessorType)type;
+                if (place >= 0 && place < (int32)MAX_PROCESSOR_COUNT)
+                {
+                    edit.values.order[(std::size_t)i] = (std::uint8_t)place;
+                }
+            }
+        }
+    }
+
     return state;
 }
 
@@ -200,7 +229,7 @@ bool write_state(IBStream *stream, const PluginState &state)
         return false;
     }
 
-    return std::ranges::all_of(
+    bool has_values = std::ranges::all_of(
         state.edits,
         [&](const PresetEdit &edit)
         {
@@ -221,6 +250,29 @@ bool write_state(IBStream *stream, const PluginState &state)
             return true;
         }
     );
+
+    // This comes last, because older versions stop reading here.
+    return has_values
+        && std::ranges::all_of(
+               state.edits,
+               [&](const PresetEdit &edit)
+               {
+                   if (!streamer.writeInt32(MAX_PROCESSOR_COUNT))
+                   {
+                       return false;
+                   }
+
+                   for (std::size_t i{}; i < MAX_PROCESSOR_COUNT; ++i)
+                   {
+                       if (!streamer.writeInt32((int32)edit.values.added[i]) || !streamer.writeInt32(edit.values.order[i]))
+                       {
+                           return false;
+                       }
+                   }
+
+                   return true;
+               }
+        );
 }
 
 std::optional<PresetChange> read_preset_message(Vst::IMessage *message)

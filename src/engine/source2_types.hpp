@@ -76,17 +76,17 @@ struct CSoundsystemProcessorFactory
 // Every effect has a class for its settings, and this function in it makes the effect.
 using CreateProcessorFn = CAudioProcessor *(*)(void *settings, CSoundsystemProcessorFactory *factory, SoundFormat *format);
 
-constexpr std::size_t CREATE_PROCESSOR_INDEX = 5;
+constexpr std::uint16_t CREATE_PROCESSOR_INDEX = 5;
 
 // These are in the effect itself.
 using DestroyProcessorFn = void *(*)(CAudioProcessor *processor, std::uint32_t flags);
 using ProcessFn          = void           (*)(CAudioProcessor *processor, const float *input, float *output, std::int32_t channel_count);
 using ProcessSidechainFn = void  (*)(CAudioProcessor *processor, const float *input, std::int32_t channel_count);
 
-constexpr std::size_t DESTROY_PROCESSOR_INDEX = 0;
-constexpr std::size_t PROCESS_INDEX           = 1;
-constexpr std::size_t PROCESS_SIDECHAIN_INDEX = 2;
-constexpr std::size_t TAIL_FRAMES_INDEX       = 14;
+constexpr std::uint16_t DESTROY_PROCESSOR_INDEX = 0;
+constexpr std::uint16_t PROCESS_INDEX           = 1;
+constexpr std::uint16_t PROCESS_SIDECHAIN_INDEX = 2;
+constexpr std::uint16_t TAIL_FRAMES_INDEX       = 14;
 
 // Gives a convolution reverb its recording. `convolver` is a part of the effect.
 using LoadRecordingFn = void (*)(void *convolver, std::int32_t frame_count, std::uint32_t channel_count, const float *left, const float *right);

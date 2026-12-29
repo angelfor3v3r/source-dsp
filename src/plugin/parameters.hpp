@@ -108,9 +108,10 @@ enum Parameter : Steinberg::Vst::ParamID
     DelayPlace,
 
     Seed,
+    QualityMono,
 };
 
-constexpr std::size_t PARAMETER_COUNT = 76;
+constexpr std::size_t PARAMETER_COUNT = 77;
 
 // `DelaySteps` counts these. A step is a 16th note, split like in FL Studio.
 constexpr auto TICKS_PER_STEP = 48;
@@ -226,6 +227,7 @@ constexpr std::array<ParameterRange, PARAMETER_COUNT> PARAMETER_RANGES{{
     {.minimum = 1.0, .maximum = 12.0, .initial = 11.0},
     {.minimum = 1.0, .maximum = 12.0, .initial = 12.0},
     {.minimum = 1.0, .maximum = 1000.0, .initial = DEFAULT_SEED},
+    {.minimum = 0.0, .maximum = 1.0, .initial = 0.0},
 }};
 
 inline auto to_plain(std::size_t parameter, double normalized) noexcept

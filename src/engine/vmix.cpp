@@ -18,6 +18,7 @@
 #include <expected>
 #include <filesystem>
 #include <format>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <pmmintrin.h>
@@ -46,6 +47,8 @@ constexpr std::size_t MAX_OBJECT_SIZE = 256;
 // Every recording has two.
 constexpr std::int32_t RECORDING_CHANNEL_COUNT = 2;
 
+constexpr std::int32_t STEREO = 2;
+
 // Settings are numbers when their names say so. The rest are switches and choices.
 bool is_number(std::string_view setting)
 {
@@ -54,22 +57,36 @@ bool is_number(std::string_view setting)
     return name.starts_with("m_fl") || name == "m_freq";
 }
 
-// A game object starts with a pointer to the functions of its class.
-template <class Function>
-auto find_virtual(CAudioProcessor *processor, std::size_t index) noexcept
+// Whether the effects run one after another, without branches.
+auto is_chain(const Graph &graph) noexcept
 {
-    return (Function)(*(void ***)processor)[index];
+    std::size_t effect_count{};
+    std::size_t buffer{};
+    for (auto &&step : graph.steps)
+    {
+        bool is_effect = step.command == MixCommand::Process;
+        bool is_next   = is_effect ? step.effect == effect_count : step.command == MixCommand::Copy;
+        if (step.input != buffer || !is_next)
+        {
+            return false;
+        }
+
+        effect_count += is_effect ? 1 : 0;
+        buffer        = step.output;
+    }
+
+    return effect_count == graph.effects.size() && buffer == MIX_OUTPUT;
 }
 
 // Turns numbers that are far too quiet to hear into 0. The CPU is several times slower with those, and the end of a reverb is full of them.
-class TinyNumberScope
+class DenormalScope
 {
 public:
-    TinyNumberScope() noexcept : m_old_mode{_mm_getcsr()} { _mm_setcsr(m_old_mode | _MM_FLUSH_ZERO_ON | _MM_DENORMALS_ZERO_ON); }
-    ~TinyNumberScope() { _mm_setcsr(m_old_mode); }
+    DenormalScope() noexcept : m_old_mode{_mm_getcsr()} { _mm_setcsr(m_old_mode | _MM_FLUSH_ZERO_ON | _MM_DENORMALS_ZERO_ON); }
+    ~DenormalScope() { _mm_setcsr(m_old_mode); }
 
-    TinyNumberScope(const TinyNumberScope &)             = delete;
-    TinyNumberScope &operator= (const TinyNumberScope &) = delete;
+    DenormalScope(const DenormalScope &)             = delete;
+    DenormalScope &operator= (const DenormalScope &) = delete;
 
 private:
     std::uint32_t m_old_mode{};
@@ -85,19 +102,57 @@ MixChain::~MixChain()
         {
             // The DLL allocated it, so the DLL has to free it too.
             constexpr std::uint32_t FREE_MEMORY = 1;
-            find_virtual<DestroyProcessorFn>(processor.object, DESTROY_PROCESSOR_INDEX)(processor.object, FREE_MEMORY);
+            get_virtual<DestroyProcessorFn>(processor.object, DESTROY_PROCESSOR_INDEX)(processor.object, FREE_MEMORY);
         }
     }
 }
 
 void MixChain::process(std::span<StereoSample, FRAME_COUNT> frames)
 {
-    auto &source = m_buffers.front();
-    for (std::size_t i{}; i < FRAME_COUNT; ++i)
+    auto read_frames = [&](Buffer &buffer) noexcept
     {
-        source[i]               = (float)frames[i].left / SAMPLE_SCALE;
-        source[FRAME_COUNT + i] = (float)frames[i].right / SAMPLE_SCALE;
-    }
+        for (std::size_t i{}; i < FRAME_COUNT; ++i)
+        {
+            buffer[i]               = (float)frames[i].left / SAMPLE_SCALE;
+            buffer[FRAME_COUNT + i] = (float)frames[i].right / SAMPLE_SCALE;
+        }
+    };
+
+    auto &result       = m_buffers[MIX_OUTPUT];
+    auto  write_frames = [&](std::size_t right_start, bool adds_input) noexcept
+    {
+        for (std::size_t i{}; i < FRAME_COUNT; ++i)
+        {
+            auto input = adds_input ? frames[i] : StereoSample{};
+            frames[i]  = {
+                .left  = input.left + (std::int32_t)std::lround(result[i] * SAMPLE_SCALE),
+                .right = input.right + (std::int32_t)std::lround(result[right_start + i] * SAMPLE_SCALE),
+            };
+        }
+    };
+
+    auto run_added = [&](std::span<const std::uint8_t> effects)
+    {
+        if (effects.empty())
+        {
+            return;
+        }
+
+        read_frames(result);
+        for (auto &&effect : effects)
+        {
+            run_effect({.command = MixCommand::Process, .input = MIX_OUTPUT, .output = MIX_OUTPUT, .effect = effect}, STEREO);
+        }
+
+        write_frames(FRAME_COUNT, false);
+    };
+
+    DenormalScope     denormal_scope{};
+    ActiveRandomScope random_scope{m_random};
+    run_added(m_first);
+
+    auto &source = m_buffers.front();
+    read_frames(source);
 
     if (m_channel_count == 1)
     {
@@ -108,8 +163,6 @@ void MixChain::process(std::span<StereoSample, FRAME_COUNT> frames)
         }
     }
 
-    TinyNumberScope   number_scope{};
-    ActiveRandomScope random_scope{m_random};
     for (auto &&step : m_steps)
     {
         auto &input  = m_buffers[step.input];
@@ -134,26 +187,18 @@ void MixChain::process(std::span<StereoSample, FRAME_COUNT> frames)
         case MixCommand::Generate:
         case MixCommand::Sidechain:
         {
-            run_effect(step);
+            run_effect(step, m_channel_count);
 
             break;
         }
         }
     }
 
-    auto       &result      = m_buffers[MIX_OUTPUT];
-    std::size_t right_start = m_channel_count == 1 ? 0 : FRAME_COUNT;
-    for (std::size_t i{}; i < FRAME_COUNT; ++i)
-    {
-        auto input = m_adds_input ? frames[i] : StereoSample{};
-        frames[i]  = {
-            .left  = input.left + (std::int32_t)std::lround(result[i] * SAMPLE_SCALE),
-            .right = input.right + (std::int32_t)std::lround(result[right_start + i] * SAMPLE_SCALE),
-        };
-    }
+    write_frames(m_channel_count == 1 ? 0 : FRAME_COUNT, m_adds_input);
+    run_added(m_last);
 }
 
-void MixChain::run_effect(const MixStep &step)
+void MixChain::run_effect(const MixStep &step, std::int32_t channel_count)
 {
     auto &input         = m_buffers[step.input];
     auto &output        = m_buffers[step.output];
@@ -162,7 +207,7 @@ void MixChain::run_effect(const MixStep &step)
     {
         if (object != nullptr)
         {
-            find_virtual<ProcessSidechainFn>(object, PROCESS_SIDECHAIN_INDEX)(object, input.data(), m_channel_count);
+            get_virtual<ProcessSidechainFn>(object, PROCESS_SIDECHAIN_INDEX)(object, input.data(), channel_count);
         }
 
         return;
@@ -185,7 +230,7 @@ void MixChain::run_effect(const MixStep &step)
 
     // The game uses the same samples for the input and the output, and some effects need that.
     auto dry = output;
-    find_virtual<ProcessFn>(object, PROCESS_INDEX)(object, is_generator ? nullptr : output.data(), output.data(), m_channel_count);
+    get_virtual<ProcessFn>(object, PROCESS_INDEX)(object, is_generator ? nullptr : output.data(), output.data(), channel_count);
     if (mix < 1.0f)
     {
         std::ranges::transform(dry, output, output.begin(), [&](float before, float after) noexcept { return before * (1.0f - mix) + after * mix; });
@@ -310,7 +355,7 @@ void VMix::find_convolver()
     }
 }
 
-const SchemaClass *VMix::find_class(std::string_view name) const
+SchemaClass *VMix::find_class(std::string_view name) const
 {
     // Other tables have the name too, but only this one has a size and fields after it.
     Image64 image{(HMODULE)m_library.module()};
@@ -318,7 +363,7 @@ const SchemaClass *VMix::find_class(std::string_view name) const
     {
         for (auto &&pointer : image.find_pointers(text))
         {
-            auto *info = (const SchemaClass *)((const std::byte *)pointer - offsetof(SchemaClass, name));
+            auto *info = (SchemaClass *)((std::byte *)pointer - offsetof(SchemaClass, name));
             if (image.contains(info)
                 && image.contains(info + 1)
                 && info->size != 0
@@ -494,8 +539,10 @@ std::optional<MixGraph> VMix::prepare(const Graph &graph) const
         prepared.recordings.emplace_back(effect.recording);
     }
 
-    prepared.steps         = graph.steps;
-    prepared.channel_count = graph.channel_count;
+    prepared.effects.limit       = MAX_PROCESSOR_COUNT;
+    prepared.effects.can_reorder = is_chain(graph);
+    prepared.steps               = graph.steps;
+    prepared.channel_count       = graph.channel_count;
 
     return prepared;
 }
@@ -504,10 +551,40 @@ std::unique_ptr<MixChain> VMix::create(const MixGraph &graph, const PresetValues
 {
     auto              chain = std::make_unique<MixChain>(seed);
     ActiveRandomScope random_scope{chain->m_random};
-    chain->m_steps         = graph.steps;
     chain->m_channel_count = graph.channel_count;
     chain->m_adds_input    = graph.adds_input;
-    for (std::size_t i{}; i < graph.settings.size(); ++i)
+
+    auto create_processor =
+        [&](ProcessorType type, std::span<const std::byte> settings, const ProcessorValues &own_values, std::int32_t channel_count)
+    {
+        auto  known = std::ranges::find(MIX_EFFECTS, type, &MixEffect::type);
+        auto &found = m_classes[(std::size_t)(known - MIX_EFFECTS.begin())];
+
+        // The game reads the settings from an object of theirs. The rest of it is names and links to controls, which can stay empty.
+        alignas(16) std::array<std::byte, MAX_OBJECT_SIZE> object{};
+        std::memcpy(object.data(), &found.vtable, sizeof(found.vtable));
+        std::ranges::copy(settings, object.begin() + (std::ptrdiff_t)found.settings_offset);
+        for (std::size_t j{}; j < found.settings.size(); ++j)
+        {
+            auto *setting = object.data() + found.settings_offset + found.settings[j].offset;
+            if (found.settings[j].is_float)
+            {
+                std::memcpy(setting, &own_values[j], sizeof(float));
+            }
+            else
+            {
+                *setting = (std::byte)own_values[j];
+            }
+        }
+
+        SoundFormat                  format{.channel_count = channel_count};
+        CSoundsystemProcessorFactory factory{m_factory_vtable};
+
+        return ((CreateProcessorFn)found.vtable[CREATE_PROCESSOR_INDEX])(object.data(), &factory, &format);
+    };
+
+    auto own_count = graph.settings.size();
+    for (std::size_t i{}; i < own_count; ++i)
     {
         auto &processor = chain->m_processors.emplace_back(nullptr, graph.mixes[i]);
         if (values.is_off[i])
@@ -515,29 +592,7 @@ std::unique_ptr<MixChain> VMix::create(const MixGraph &graph, const PresetValues
             continue;
         }
 
-        auto  known = std::ranges::find(MIX_EFFECTS, graph.effects.types[i], &MixEffect::type);
-        auto &found = m_classes[(std::size_t)(known - MIX_EFFECTS.begin())];
-
-        // The game reads the settings from an object of theirs. The rest of it is names and links to controls, which can stay empty.
-        alignas(16) std::array<std::byte, MAX_OBJECT_SIZE> object{};
-        std::memcpy(object.data(), &found.vtable, sizeof(found.vtable));
-        std::ranges::copy(graph.settings[i], object.begin() + (std::ptrdiff_t)found.settings_offset);
-        for (std::size_t j{}; j < found.settings.size(); ++j)
-        {
-            auto *setting = object.data() + found.settings_offset + found.settings[j].offset;
-            if (found.settings[j].is_float)
-            {
-                std::memcpy(setting, &values.processors[i][j], sizeof(float));
-            }
-            else
-            {
-                *setting = (std::byte)values.processors[i][j];
-            }
-        }
-
-        SoundFormat                  format{.channel_count = graph.channel_count};
-        CSoundsystemProcessorFactory factory{m_factory_vtable};
-        processor.object = ((CreateProcessorFn)found.vtable[CREATE_PROCESSOR_INDEX])(object.data(), &factory, &format);
+        processor.object = create_processor(graph.effects.types[i], graph.settings[i], values.processors[i], graph.channel_count);
 
         auto &recording = graph.recordings[i];
         if (recording != nullptr)
@@ -552,6 +607,68 @@ std::unique_ptr<MixChain> VMix::create(const MixGraph &graph, const PresetValues
             std::memcpy((std::byte *)processor.object + m_tail_blocks_offset, &tail_blocks, sizeof(tail_blocks));
         }
     }
+
+    // How many of the preset's own effects still need a step.
+    std::size_t own_left{};
+
+    // The rest of the graph's steps.
+    std::span steps{graph.steps};
+
+    if (std::ranges::all_of(std::span{values.is_off}.first(own_count), std::identity{}))
+    {
+        // Only added effects are left, and they get the sound as it is.
+        chain->m_steps         = {{.command = MixCommand::Copy, .input = 0, .output = MIX_OUTPUT}};
+        chain->m_channel_count = STEREO;
+        chain->m_adds_input    = false;
+        steps                  = {};
+    }
+    else if (graph.effects.can_reorder)
+    {
+        own_left = own_count;
+    }
+
+    for (auto &&place : values.order)
+    {
+        if (place < own_count)
+        {
+            if (own_left > 0)
+            {
+                // The graph's steps stay where they are, and each one only gets another effect.
+                auto copy_count = (std::size_t)(std::ranges::find(steps, MixCommand::Process, &MixStep::command) - steps.begin());
+                chain->m_steps.append_range(steps.first(copy_count + 1));
+                chain->m_steps.back().effect = place;
+                steps                        = steps.subspan(copy_count + 1);
+                --own_left;
+            }
+
+            continue;
+        }
+
+        auto *addition = graph.effects.find_addition(values.added[place]);
+        if (addition == nullptr || values.is_off[place])
+        {
+            continue;
+        }
+
+        bool is_between    = own_left > 0 && own_left < own_count;
+        auto channel_count = is_between ? graph.channel_count : STEREO;
+        auto effect        = (std::uint8_t)chain->m_processors.size();
+        chain->m_processors.emplace_back(
+            create_processor(addition->type, addition->settings, values.processors[place], channel_count), addition->mix
+        );
+
+        if (is_between)
+        {
+            auto buffer = chain->m_steps.back().output;
+            chain->m_steps.emplace_back(MixCommand::Process, buffer, buffer, effect);
+        }
+        else
+        {
+            (own_left > 0 ? chain->m_first : chain->m_last).emplace_back(effect);
+        }
+    }
+
+    chain->m_steps.append_range(steps);
 
     return chain;
 }
@@ -582,7 +699,7 @@ bool VMix::try_graph(const MixGraph &graph, const PresetValues &values, std::spa
 
     // A crash skips the inner scopes, so these restore everything.
     Random            random{};
-    TinyNumberScope   number_scope{};
+    DenormalScope     denormal_scope{};
     ActiveRandomScope random_scope{random};
 
     return run_guarded(play);

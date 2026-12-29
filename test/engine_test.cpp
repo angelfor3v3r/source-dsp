@@ -410,6 +410,82 @@ TEST_F(EngineTest, TurnsOffAnyEffect)
     }
 }
 
+TEST_F(EngineTest, RunsEffectsInAnotherOrder)
+{
+    PresetFile presets{
+        .name = "test",
+        .text = "{ 0 LINEAR 1 1 0 0 0 0 { 0 0 0 0 } }\n"
+                "{ 1 LINEAR 1 1 0 0 0 0 { DFR 1.0 3 0.15 } { FLT LP 1000 0 HI 0.5 } { DLY PLAIN 100 0.5 0.7 } }\n",
+    };
+    for (auto &&game : m_games)
+    {
+        SCOPED_TRACE(game.name);
+
+        auto engine = load(game, presets);
+        ASSERT_NE(engine, nullptr);
+
+        auto own = engine->read_preset(1);
+        EXPECT_TRUE(own.can_reorder);
+        auto own_audio = render(*engine, 1);
+
+        // The same effects, but really written in that order.
+        constexpr ProcessorOrder ORDER{2, 0, 1, 3, 4, 5};
+
+        EnginePreset written{.values = own.values};
+        for (std::size_t i{}; i < ORDER.size(); ++i)
+        {
+            written.types[i]             = own.types[ORDER[i]];
+            written.values.processors[i] = own.values.processors[ORDER[i]];
+        }
+
+        engine->write_preset(1, written);
+        auto expected = render(*engine, 1);
+        EXPECT_NE(expected, own_audio);
+
+        auto moved         = own;
+        moved.values.order = ORDER;
+        engine->write_preset(1, moved);
+        EXPECT_EQ(render(*engine, 1), expected);
+
+        // Turning one off follows the effect and not its place.
+        written.values.is_off[0] = true;
+        engine->write_preset(1, written);
+        expected               = render(*engine, 1);
+        moved.values.is_off[2] = true;
+        engine->write_preset(1, moved);
+        EXPECT_EQ(render(*engine, 1), expected);
+    }
+}
+
+// We found that the engine only ever plays one effect in presets of this kind.
+TEST_F(EngineTest, AddsEffectsToPresetsWithOne)
+{
+    PresetFile presets{
+        .name = "test",
+        .text = "{ 0 LINEAR 1 1 0 0 0 0 { 0 0 0 0 } }\n"
+                "{ 1 SIMPLE 1 1 0 0 0 0 { FLT LP 1000 0 HI 0.5 } }\n",
+    };
+    for (auto &&game : m_games)
+    {
+        SCOPED_TRACE(game.name);
+
+        auto engine = load(game, presets);
+        ASSERT_NE(engine, nullptr);
+
+        auto own_audio = render(*engine, 1);
+        auto preset    = engine->read_preset(1);
+        EXPECT_TRUE(preset.can_reorder);
+        EXPECT_GT(preset.limit, 1u);
+        engine->write_preset(1, preset);
+        EXPECT_EQ(render(*engine, 1), own_audio);
+
+        preset.types[1]             = ProcessorType::Delay;
+        preset.values.processors[1] = {0.0f, 100.0f, 0.5f, 0.7f};
+        engine->write_preset(1, preset);
+        EXPECT_NE(render(*engine, 1), own_audio);
+    }
+}
+
 TEST_F(EngineTest, ReloadsWithoutLeftovers)
 {
     constexpr std::int64_t RELOAD_COUNT = 20;

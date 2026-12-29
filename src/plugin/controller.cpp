@@ -1,12 +1,12 @@
 #include "controller.hpp"
 
 #include "display_view.hpp"
+#include "drag_list.hpp"
 #include "effect/catalog.hpp"
 #include "effect/delay.hpp"
 #include "effect/effect_order.hpp"
 #include "effect/preset_values.hpp"
 #include "effect/presets.hpp"
-#include "effects_list.hpp"
 #include "engine/engine.hpp"
 #include "engine/voice_codec.hpp"
 #include "games_page.hpp"
@@ -450,6 +450,7 @@ tresult PLUGIN_API Controller::initialize(FUnknown *context)
 
     add_switch(STR16("Quality"), Parameter::QualityOn);
     add_range(STR16("Quality Bits"), Parameter::QualityBits, nullptr, 0);
+    add_switch(STR16("Quality Mono"), Parameter::QualityMono);
 
     add_switch(STR16("Gate"), Parameter::GateOn);
     add_range(STR16("Gate Threshold"), Parameter::GateThreshold, STR16("dB"), 1);
@@ -526,7 +527,7 @@ tresult PLUGIN_API Controller::setComponentState(IBStream *stream)
     }
 
     auto message = select_saved_preset(state.value(), *m_catalog);
-    m_edits      = std::move(state->edits);
+    m_edits      = clean_edits(*m_catalog, std::move(state->edits));
     m_history.clear();
     set_comparing(false);
     mark_preset_menu();
@@ -630,9 +631,9 @@ tresult PLUGIN_API Controller::notify(Vst::IMessage *message)
     return kResultOk;
 }
 
-// The view can only be used on the editor's thread.
 void PLUGIN_API Controller::queueOpened(Vst::DataExchangeUserContextID, uint32, TBool &is_on_background_thread)
 {
+    // The view can only be used on the editor's thread.
     is_on_background_thread = false;
 }
 
@@ -676,7 +677,6 @@ void Controller::update_status()
     show(!m_preset_message.empty() ? m_preset_message : !m_load_message.empty() ? m_load_message : m_processor_message);
 }
 
-// Hosts open the editor after the plugin has loaded, so the countdown starts once it's open.
 void Controller::show_load_time()
 {
     if (m_editor == nullptr || m_load_message.empty())
@@ -709,7 +709,16 @@ Controller::createCustomView(VSTGUI::UTF8StringPtr name, const VSTGUI::UIAttribu
 
     if (std::string_view{name} == "EffectsList")
     {
-        m_effects_list = new EffectsList{*m_theme, [this](EffectOrder order) { edit_order(order); }};
+        m_effects_list = new DragList{
+            *m_theme,
+            [this](const DragList::Order &rows)
+            {
+                // The rows are in the order of `EffectStep`.
+                EffectOrder order{};
+                std::ranges::transform(rows, order.begin(), [](std::size_t row) noexcept { return (EffectStep)row; });
+                edit_order(order);
+            }
+        };
 
         return m_effects_list;
     }
@@ -1089,7 +1098,6 @@ void Controller::redo()
     }
 }
 
-// The host sees this as a normal edit, so its own undo and automation stay right.
 void Controller::apply_step(const HistoryStep &step, double HistoryStep::Parameter::*value, PresetValues HistoryStep::Preset::*values)
 {
     m_is_applying_step = true;
@@ -1131,7 +1139,6 @@ void Controller::onKeyboardEvent(VSTGUI::KeyboardEvent &event, VSTGUI::CFrame *f
     is_redo ? redo() : undo();
 }
 
-// Sorts by game and name. Only the menu is sorted, since hosts store the slots.
 void Controller::fill_preset_menu()
 {
     auto                    &catalog      = *m_catalog;
@@ -1170,7 +1177,6 @@ void Controller::fill_preset_menu()
     mark_preset_menu();
 }
 
-// Goes through the menu in its own order, skips the headings and wraps around.
 void Controller::step_preset(std::int32_t direction)
 {
     auto               count    = m_preset_menu->getNbEntries();
@@ -1442,7 +1448,13 @@ void Controller::update_views()
             places[i] = getParamNormalized((Vst::ParamID)(Parameter::QualityPlace + i));
         }
 
-        m_effects_list->set_order(effect_order(places));
+        DragList::Order rows{};
+        for (auto &&step : effect_order(places))
+        {
+            rows.emplace_back((std::size_t)step);
+        }
+
+        m_effects_list->set_order(rows);
     }
 
     if (m_preset_name != nullptr)
@@ -1550,7 +1562,6 @@ void Controller::send_switch(const char *message_id, bool is_on)
     }
 }
 
-// The codecs need time to collect a packet, so the host has to move the track to make up for it.
 void Controller::report_voice()
 {
     auto message = owned(allocateMessage());
@@ -1564,6 +1575,7 @@ void Controller::report_voice()
     message->getAttributes()->setFloat(VOICE_CODEC_ATTRIBUTE, getParamNormalized(Parameter::VoiceCodecType));
     sendMessage(message);
 
+    // The codecs need time to collect a packet, so the host has to move the track to make up for it.
     if (componentHandler != nullptr)
     {
         componentHandler->restartComponent(Vst::kLatencyChanged);

@@ -54,7 +54,12 @@ class Choice:
     text: str
     tag: str
 
-Control: TypeAlias = Knob | Choice
+@dataclass(frozen=True)
+class Switch:
+    text: str
+    tag: str
+
+Control: TypeAlias = Knob | Choice | Switch
 
 # A row can have a different control for each case of `visible-when`.
 @dataclass(frozen=True)
@@ -66,7 +71,7 @@ class Effect:
 
 # In the order of `EffectStep`, which is how they run by default. The preset and the delay come after these.
 EFFECTS = [
-    Effect("Quality", "QualityOn", "quality", [Choice("Rate", "QualityRate"), Knob("Bits", "QualityBits")]),
+    Effect("Quality", "QualityOn", "quality", [Choice("Rate", "QualityRate"), Knob("Bits", "QualityBits"), Switch("Mono", "QualityMono")]),
     Effect("Voice", "VoiceOn", "voice", [
         Choice("Codec", "VoiceCodecType"),
         {"celt": Knob("Bitrate", "VoiceBitrate", "kbps"), "speex": Choice("Bitrate", "VoiceSpeexBitrate")},
@@ -179,6 +184,9 @@ def thirds(first: Knob, second: Knob, third: Knob, y: int) -> list[View]:
     ]
 
 def effect_row(control: Control, x: int, y: int) -> list[View]:
+    if isinstance(control, Switch):
+        return [check_box(control.tag, control.text, x + 106, y, 80)]
+
     row = [label(control.text, x + 106, y, 48)]
     if isinstance(control, Choice):
         return [*row, drop_down(x + 156, y, 130, control_tag=control.tag)]

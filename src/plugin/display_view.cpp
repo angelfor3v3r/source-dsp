@@ -319,7 +319,6 @@ void DisplayView::draw_oscilloscope(VSTGUI::CDrawContext *context)
     }
 }
 
-// Mono is a vertical line, and a sound on only one side leans that way.
 void DisplayView::draw_vectorscope(VSTGUI::CDrawContext *context)
 {
     auto &view   = getViewSize();

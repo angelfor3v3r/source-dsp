@@ -997,7 +997,7 @@ TEST_F(EffectTest, ChangesQualityWithoutClicks)
 
     auto change = [&](std::size_t i) noexcept
     {
-        settings.quality = {.is_on = i % 4 != 0, .rate = (SoundRate)(i % 3), .bits = 16};
+        settings.quality = {.is_on = i % 4 != 0, .rate = (SoundRate)(i % 3), .bits = 16, .is_mono = i % 5 < 2};
         m_effect->set(settings);
     };
 
@@ -1159,6 +1159,21 @@ TEST_F(EffectTest, QualityLimitsTheSampleRate)
 
     // Two bits only leave steps of half of full scale.
     EXPECT_NEAR(level({.is_on = true, .rate = SoundRate::Khz44, .bits = 2}, 500.0), 0.5f, 0.001f);
+}
+
+TEST_F(EffectTest, QualityMixesToMono)
+{
+    auto input = make_silence(4410);
+    for (std::size_t i{}; i < input[0].size(); ++i)
+    {
+        input[0][i] = 0.6f * sine_at(i, 440.0);
+        input[1][i] = 0.2f * sine_at(i, 440.0);
+    }
+
+    m_effect->prepare(44100.0, {.quality = {.is_on = true, .rate = SoundRate::Khz44, .bits = 16, .is_mono = true}});
+    auto output = run(input);
+    EXPECT_EQ(output[0], output[1]);
+    EXPECT_NEAR(peak(output[0]), 0.4f, 0.001f);
 }
 
 // The engine's own threshold is off by a fixed amount, so without a correction it stops working below about -30 dB.

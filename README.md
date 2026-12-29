@@ -13,7 +13,7 @@ This is a fan project. It isn't made by, affiliated with or endorsed by Valve or
 ## Features
 
 - Presets read straight from the games you have installed, like Half-Life's rooms, Counter-Strike 2's reverbs and Deadlock's radio voice. If a game update adds new ones, they often show up on their own.
-- Quality, which makes your audio sound like an 11.025 or 22.05 kHz sound file from a Source game, with as few as 2 bits. The Source engine's own code brings it back up to 44.1 kHz.
+- Quality, which makes your audio sound like an 11.025 or 22.05 kHz sound file from a Source game, with as few as 2 bits, and in mono if you want. The Source engine's own code brings it back up to 44.1 kHz.
 - Voice, which makes your audio sound like voice chat in Source games, using their own codecs. CELT comes with the Source engine. Speex is the older one and comes from Garry's Mod. You can lower the bitrate and lose packets on purpose.
 - Gate, distortion, pitch, filter, chorus, tremolo, diffuse and reverb, which use the Source engine and have their own controls.
 - Standard and ping-pong delay, in milliseconds or synced to the tempo, with its own mix and pan. The echoes have their own filter, sample rate and bit depth. Diffuse, chorus and drive change each echo a little more than the last.
@@ -21,7 +21,7 @@ This is a fan project. It isn't made by, affiliated with or endorsed by Valve or
 - A seed for anything random, like the modulation in some presets and which packets Voice loses. Each new copy of the plugin starts with a random one. It saves with your project, so the project sounds the same every time you open or export it.
 - Input, mix, output and bypass.
 - A list that you can drag the effects, the preset and the delay around in, so they run in any order.
-- A Preset tab where you can change the values of the chosen preset, like the decay of its reverb, and turn each of its effects on or off. Check Original to hear the preset without your changes. The changes save with your project. Changed presets have a `*` after their name, and so do the values and effects you changed in them.
+- A Preset tab where you can change the values of the chosen preset, like the decay of its reverb, and turn each of its effects on or off. You can also add more effects from the same engine until the preset is full, and drag the effects into another order. Half-Life's rooms and a few other presets have a fixed order. Check Original to hear the preset without your changes. The changes save with your project. Changed presets have a `*` after their name, and so do the values and effects you changed in them.
 - Undo and redo for the last 100 changes you made in the editor, with the buttons at the top or Ctrl+Z and Ctrl+Y.
 - A display of the output, as a spectrogram, spectrum, oscilloscope or vectorscope. Turning it off makes the editor smaller.
 - A Games page that shows which of the supported games you have, and opens Steam's install or store page for the others. Uncheck a game there to hide its presets.
@@ -67,7 +67,7 @@ To update, replace the old folder or file with the new one.
 
 ## Good to know
 
-- Ctrl+click a slider, number box, dropdown or checkbox to reset it to its default, or to the game's own value in the Preset tab. Ctrl+click a handle in the effects list to reset the order.
+- Ctrl+click a slider, number box, dropdown or checkbox to reset it to its default, or to the game's own value in the Preset tab. Ctrl+click the handle you drag an effect by to put that effect back in its original place.
 - Your games are scanned when the plugin loads. Close your DAW before you update one, since the plugin keeps some of the game's files open. If you install one while your DAW is open, restart the DAW.
 - The plugin only reads your games' files and never changes them. It doesn't go online either. The links and the buttons on the Games page open in your browser or Steam.
 - Projects find their preset again even if a game update moves or renames it. If the update changed how it sounds or its game isn't installed, the plugin tells you.

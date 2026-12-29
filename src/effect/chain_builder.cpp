@@ -131,7 +131,7 @@ void ChainBuilder::build()
     auto &preset = m_catalog[m_settings.preset];
     if (preset.is_room)
     {
-        m_chain  = m_rooms.create(m_engine, to_room_values({.types = preset.effects.types, .values = m_settings.values}), m_settings.seed);
+        m_chain  = m_rooms.create(m_engine, to_room_values(preset.effects.with(m_settings.values)), m_settings.seed);
         m_replay = m_history.replay(REPLAY_BLOCKS);
         replay_input();
 

@@ -27,11 +27,14 @@ public:
 
     void scroll_by(double distance);
 
-    // For content that changes. This goes back to the top.
-    void set_content_height(double height);
+    // For content that changes. Without a `position`, this goes back to the top.
+    void set_content_height(double height, double position = 0.0);
 
     void onMouseWheelEvent(VSTGUI::MouseWheelEvent &event) override;
+
+    // VSTGUI's scrollbar reports here whenever the view scrolls, for example to show a control that was tabbed to.
     void valueChanged(VSTGUI::CControl *control) override;
+
     bool attached(VSTGUI::CView *parent) override;
     bool removed(VSTGUI::CView *parent) override;
 
@@ -42,10 +45,15 @@ private:
 
     double furthest() const;
     double to_whole_pixel(double position) const;
-    void   close_text_box();
-    void   glide(double seconds);
-    void   scroll_to(double position);
-    void   place_content();
+
+    // Closes the box for typing a value. It's its own window, so it wouldn't move along.
+    void close_text_box();
+
+    void glide(double seconds);
+    void scroll_to(double position);
+
+    // VSTGUI rounds the offset before scaling it, which can end between two pixels on the screen. This moves the content the rest of the way.
+    void place_content();
 
     const Theme      &m_theme;
     FrameTimer        m_timer;

@@ -9,9 +9,11 @@
 
 #include <algorithm>
 #include <array>
+#include <bitset>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string_view>
 #include <utility>
@@ -278,6 +280,55 @@ auto make_noise(std::size_t frame_count)
     }
 
     return sound;
+}
+
+// Where each effect of a preset is after cleaning. Nothing if it was removed, or if there wasn't one.
+using ProcessorPlaces = std::array<std::optional<std::size_t>, MAX_PROCESSOR_COUNT>;
+
+// Returns the order that the effects have in `order`, with the places they have now. Places without an effect stay where they are, so this is the
+// default order again if nothing moved.
+auto clean_order(const EnginePreset &preset, const ProcessorPlaces &places, const ProcessorOrder &order)
+{
+    std::bitset<MAX_PROCESSOR_COUNT> is_left{};
+    for (std::size_t i{}; i < preset.types.size(); ++i)
+    {
+        is_left[i] = preset.types[i] != ProcessorType::None;
+    }
+
+    auto        is_effect = is_left;
+    auto        cleaned   = DEFAULT_PROCESSOR_ORDER;
+    std::size_t next{};
+    auto        append = [&](std::size_t place) noexcept
+    {
+        if (!is_left[place])
+        {
+            return;
+        }
+
+        while (!is_effect[next])
+        {
+            ++next;
+        }
+
+        is_left[place]  = false;
+        cleaned[next++] = (std::uint8_t)place;
+    };
+
+    for (auto &&place : order)
+    {
+        if (place < places.size() && places[place])
+        {
+            append(places[place].value());
+        }
+    }
+
+    // A damaged project could leave some out.
+    for (std::size_t i{}; i < preset.types.size(); ++i)
+    {
+        append(i);
+    }
+
+    return cleaned;
 }
 
 } // namespace
@@ -579,15 +630,40 @@ std::vector<PresetKnob> find_knobs(ProcessorType type, const ProcessorValues &va
 
 PresetValues clean_values(const EnginePreset &preset, const PresetValues &values)
 {
-    auto cleaned = preset.values;
-    for (std::size_t i{}; i < preset.types.size(); ++i)
-    {
-        cleaned.is_off[i] = values.is_off[i] && preset.types[i] != ProcessorType::None;
+    auto placed = values;
+    placed.added.fill(ProcessorType::None);
 
-        for (auto &&knob : find_knobs(preset.types[i], preset.values.processors[i]))
+    auto            original = preset;
+    ProcessorPlaces places{};
+    for (std::size_t i{}; i < values.added.size(); ++i)
+    {
+        if (preset.types[i] != ProcessorType::None)
         {
-            auto value   = values.processors[i][knob.value];
-            auto own     = preset.values.processors[i][knob.value];
+            places[i] = i;
+        }
+
+        auto place = original.add(values.added[i]);
+        if (!place)
+        {
+            continue;
+        }
+
+        places[i]                        = place;
+        placed.added[place.value()]      = values.added[i];
+        placed.processors[place.value()] = values.processors[i];
+        placed.is_off[place.value()]     = values.is_off[i];
+    }
+
+    auto cleaned  = original.values;
+    cleaned.order = preset.can_reorder ? clean_order(original, places, values.order) : DEFAULT_PROCESSOR_ORDER;
+    for (std::size_t i{}; i < original.types.size(); ++i)
+    {
+        cleaned.is_off[i] = placed.is_off[i] && original.types[i] != ProcessorType::None;
+
+        for (auto &&knob : find_knobs(original.types[i], original.values.processors[i]))
+        {
+            auto value   = placed.processors[i][knob.value];
+            auto own     = original.values.processors[i][knob.value];
             bool is_same = value == own || (knob.is_zero_one && own == 0.0f && value == 1.0f);
 
             // Some presets go past these limits themselves, so their own value is always fine.
@@ -625,9 +701,24 @@ void store_edit(std::vector<PresetEdit> &edits, const CatalogPreset &preset, con
     }
 }
 
+std::vector<PresetEdit> clean_edits(const Catalog &catalog, std::vector<PresetEdit> edits)
+{
+    for (std::size_t slot = 1; slot < PRESET_SLOT_COUNT && !edits.empty(); ++slot)
+    {
+        auto &preset = catalog[slot];
+        auto *values = preset.is_available ? find_edit(edits, preset) : nullptr;
+        if (values != nullptr)
+        {
+            store_edit(edits, preset, clean_values(preset.effects, *values));
+        }
+    }
+
+    return edits;
+}
+
 bool PresetChecker::works(const Catalog &catalog, std::size_t slot, const PresetValues &values)
 {
-    EnginePreset effects{.types = catalog[slot].effects.types, .values = values};
+    auto effects = catalog[slot].effects.with(values);
     if (effects.is_empty())
     {
         return true;

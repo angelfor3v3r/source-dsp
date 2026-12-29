@@ -220,13 +220,21 @@ private:
         float mix{};
     };
 
-    void run_effect(const MixStep &step);
+    void run_effect(const MixStep &step, std::int32_t channel_count);
 
     alignas(16) std::array<Buffer, MIX_BUFFER_COUNT> m_buffers{};
     std::vector<Processor> m_processors{};
-    std::vector<MixStep>   m_steps{};
-    std::int32_t           m_channel_count{};
-    bool                   m_adds_input{};
+
+    // Added effects that run before all of the preset's own ones, and after them. These change everything that plays, including the normal sound next
+    // to a reverb.
+    std::vector<std::uint8_t> m_first{};
+    std::vector<std::uint8_t> m_last{};
+
+    // The preset's own effects, and the added ones between them.
+    std::vector<MixStep> m_steps{};
+
+    std::int32_t m_channel_count{};
+    bool         m_adds_input{};
 
     // For modulation.
     Random m_random;
@@ -273,7 +281,7 @@ private:
         std::vector<Setting> settings{};
     };
 
-    const SchemaClass          *find_class(std::string_view name) const;
+    SchemaClass                *find_class(std::string_view name) const;
     std::optional<std::size_t>  find_offset(const SchemaClass *info, std::string_view setting) const;
     std::optional<std::uint8_t> find_choice(std::string_view name) const;
 

@@ -31,6 +31,7 @@
 #include <cstddef>
 #include <functional>
 #include <limits>
+#include <memory>
 #include <optional>
 #include <set>
 #include <span>
@@ -138,6 +139,17 @@ private:
 
     IPtr<Processor> m_processor = owned(new Processor{});
 };
+
+// Plays a project and saves it again. This is much faster than a DAW, so it has to wait for Half-Life's helper like an export does.
+auto play_offline(const PluginState &state)
+{
+    Player player{default_values(), 48000.0, Vst::kOffline};
+    load(player.processor(), state);
+
+    auto audio = player.play(make_sine());
+
+    return std::pair{audio, save(player.processor())};
+}
 
 class ProcessorTest : public testing::Test
 {
@@ -581,6 +593,123 @@ TEST(ParametersTest, MovesOldPresetsToTheEngine)
     EXPECT_EQ(state->edits[1].game, PresetGame::TeamFortress2);
 }
 
+// v1.1.0 and older can't add or move effects, so their projects end before that part.
+TEST(ParametersTest, OpensChangesFromOlderVersions)
+{
+    PluginState state{
+        .values = default_values(), .edits = {{.game = PresetGame::Source, .fingerprint = 1}, {.game = PresetGame::HalfLife, .fingerprint = 2}}
+    };
+    state.edits[0].values.processors[1][2] = 0.5f;
+    state.edits[1].values.is_off[0]        = true;
+
+    auto stream = owned(new MemoryStream{});
+    ASSERT_TRUE(write_state(stream, state));
+
+    auto added_size = (TSize)(state.edits.size() * sizeof(int32) * (1 + 2 * MAX_PROCESSOR_COUNT));
+    auto older      = owned(new MemoryStream{stream->getData(), stream->getSize() - added_size});
+    auto opened     = read_state(older);
+    ASSERT_TRUE(opened);
+    EXPECT_EQ(opened->edits, state.edits);
+}
+
+TEST(ParametersTest, OnlyAddsEffectsThatFit)
+{
+    auto additions = std::make_shared<std::vector<AddableEffect>>();
+    additions->emplace_back(ProcessorType::RoomReverb, ProcessorValues{0.05f, 0.85f, 1.0f});
+    additions->emplace_back(ProcessorType::RoomDelay, ProcessorValues{0.2f, 0.5f, 1.0f});
+    additions->emplace_back(ProcessorType::RoomStereo, ProcessorValues{0.01f});
+
+    EnginePreset preset{.types = {ProcessorType::RoomLowpass}, .limit = 3, .additions = additions};
+    preset.values.processors[0][0] = 1.0f;
+
+    auto add = [&](PresetValues &values, std::size_t place, std::size_t addition) noexcept
+    {
+        values.added[place]      = (*additions)[addition].type;
+        values.processors[place] = (*additions)[addition].values;
+    };
+
+    // Removing the first one leaves a gap, so the next one moves up and keeps its values.
+    auto gap = preset.values;
+    add(gap, 2, 1);
+    gap.is_off[2] = true;
+    auto moved    = preset.values;
+    add(moved, 1, 1);
+    moved.is_off[1] = true;
+    EXPECT_EQ(clean_values(preset, gap), moved);
+
+    // The third one is over the limit.
+    auto full = preset.values;
+    add(full, 1, 0);
+    add(full, 2, 1);
+    auto too_many = full;
+    add(too_many, 3, 2);
+    EXPECT_EQ(clean_values(preset, too_many), full);
+
+    // This one isn't in the list, like after opening a project with another game's effect.
+    auto unknown     = preset.values;
+    unknown.added[1] = ProcessorType::MixDelay;
+    EXPECT_EQ(clean_values(preset, unknown), preset.values);
+
+    auto twice = preset.values;
+    add(twice, 1, 0);
+    auto once = twice;
+    add(twice, 2, 0);
+    EXPECT_EQ(clean_values(preset, twice), twice);
+    preset.is_one_of_each = true;
+    EXPECT_EQ(clean_values(preset, twice), once);
+}
+
+TEST(ParametersTest, KeepsTheOrderOfEffects)
+{
+    auto additions = std::make_shared<std::vector<AddableEffect>>();
+    additions->emplace_back(ProcessorType::Delay);
+
+    EnginePreset preset{.types = {ProcessorType::Filter, ProcessorType::Diffusor}, .limit = 5, .can_reorder = true, .additions = additions};
+
+    auto clean = [&](const ProcessorOrder &order, const std::vector<std::size_t> &added = {})
+    {
+        auto values = preset.values;
+        for (auto &&place : added)
+        {
+            values.added[place] = ProcessorType::Delay;
+        }
+
+        values.order = order;
+
+        return clean_values(preset, values).order;
+    };
+
+    EXPECT_EQ(clean({1, 0, 2, 3, 4, 5}), (ProcessorOrder{1, 0, 2, 3, 4, 5}));
+
+    // Places without an effect go back.
+    EXPECT_EQ(clean({5, 0, 3, 1, 2, 4}), DEFAULT_PROCESSOR_ORDER);
+
+    // Without the first added one, the second one moves up and still runs first.
+    EXPECT_EQ(clean({3, 1, 2, 0, 4, 5}, {2, 3}), (ProcessorOrder{3, 1, 2, 0, 4, 5}));
+    EXPECT_EQ(clean({3, 1, 2, 0, 4, 5}, {3}), (ProcessorOrder{2, 1, 0, 3, 4, 5}));
+
+    // Damaged projects can have the same place twice, or one that doesn't exist.
+    EXPECT_EQ(clean({1, 1, 200, 1, 1, 1}, {2}), (ProcessorOrder{1, 0, 2, 3, 4, 5}));
+
+    // Half-Life's rooms and presets with branches can't change it.
+    preset.can_reorder = false;
+    EXPECT_EQ(clean({1, 0, 2, 3, 4, 5}), DEFAULT_PROCESSOR_ORDER);
+}
+
+TEST(ParametersTest, IgnoresPlacesThatDoNotExist)
+{
+    PluginState state{.values = default_values(), .edits = {{.game = PresetGame::Source, .fingerprint = 1}}};
+    state.edits[0].values.order = {1, 0, 200, 3, 4, 5};
+
+    auto stream = owned(new MemoryStream{});
+    ASSERT_TRUE(write_state(stream, state));
+    stream->seek(0, IBStream::kIBSeekSet, nullptr);
+
+    auto opened = read_state(stream);
+    ASSERT_TRUE(opened);
+    EXPECT_EQ(opened->edits[0].values.order, (ProcessorOrder{1, 0, 2, 3, 4, 5}));
+}
+
 TEST_F(ProcessorTest, KeepsItsSeed)
 {
     auto values                        = default_values();
@@ -767,33 +896,139 @@ TEST_P(OtherEngineTest, PlaysAndKeepsChangedPresets)
     auto changed                       = preset.effects.values;
     changed.processors[0][knob->value] = knob->minimum;
 
-    // This plays much faster than a DAW, so it has to wait for Half-Life's helper like an export does.
-    auto play = [&](const PluginState &state)
-    {
-        Player player{default_values(), 48000.0, Vst::kOffline};
-        load(player.processor(), state);
-
-        auto audio = player.play(make_sine());
-
-        return std::pair{audio, save(player.processor())};
-    };
-
     auto values                    = default_values();
     values[Parameter::PresetIndex] = to_normalized(Parameter::PresetIndex, (double)slot);
     PluginState project{.values = values, .preset = preset.identity};
-    auto [own_audio, own_saved] = play(project);
+    auto [own_audio, own_saved] = play_offline(project);
     ASSERT_TRUE(own_saved);
     EXPECT_EQ(own_saved->preset, preset.identity);
     EXPECT_TRUE(own_saved->edits.empty());
 
     project.edits                       = {{.game = preset.identity.game, .fingerprint = preset.identity.fingerprint, .values = changed}};
-    auto [changed_audio, changed_saved] = play(project);
+    auto [changed_audio, changed_saved] = play_offline(project);
     ASSERT_TRUE(changed_saved);
     EXPECT_NE(changed_audio, own_audio);
     EXPECT_EQ(changed_saved->edits, project.edits);
 
-    auto [reopened_audio, reopened_saved] = play(changed_saved.value());
+    auto [reopened_audio, reopened_saved] = play_offline(changed_saved.value());
     EXPECT_EQ(reopened_audio, changed_audio);
+}
+
+TEST_F(ProcessorTest, PlaysEveryPresetBackwards)
+{
+    PresetChecker checker{};
+    auto          catalog = Catalog::shared();
+    std::size_t   count{};
+    for (std::size_t slot = 1; slot < PRESET_SLOT_COUNT; ++slot)
+    {
+        auto &preset = (*catalog)[slot];
+        auto  end    = std::ranges::find(preset.effects.types, ProcessorType::None);
+        auto  values = preset.effects.values;
+        std::reverse(values.order.begin(), values.order.begin() + (end - preset.effects.types.begin()));
+        if (!preset.is_available || !preset.effects.can_reorder || values == preset.effects.values)
+        {
+            continue;
+        }
+
+        SCOPED_TRACE(catalog->label(slot));
+        ++count;
+        EXPECT_EQ(clean_values(preset.effects, values), values);
+        EXPECT_TRUE(checker.works(*catalog, slot, values));
+    }
+
+    if (count == 0)
+    {
+        GTEST_SKIP() << "No game is installed.";
+    }
+}
+
+// One preset for each engine, without a delay and with room for another effect.
+TEST_F(ProcessorTest, PlaysAndKeepsAddedEffects)
+{
+    PresetChecker checker{};
+    auto          catalog = Catalog::shared();
+
+    std::set<std::vector<AddableEffect> *> engines{};
+    for (std::size_t slot = 1; slot < PRESET_SLOT_COUNT; ++slot)
+    {
+        auto &preset    = (*catalog)[slot];
+        bool  has_delay = std::ranges::contains(preset.effects.types, "Delay", effect_name);
+        auto  can_add   = [&](auto &&addition) noexcept { return preset.effects.can_add(addition.type); };
+        if (!preset.is_available
+            || has_delay
+            || std::ranges::none_of(*preset.effects.additions, can_add)
+            || !engines.emplace(preset.effects.additions.get()).second)
+        {
+            continue;
+        }
+
+        SCOPED_TRACE(catalog->label(slot));
+
+        auto added = preset.effects.values;
+        for (auto &&addition : *preset.effects.additions)
+        {
+            auto changed = preset.effects;
+            if (!changed.add(addition.type))
+            {
+                continue;
+            }
+
+            auto &values = changed.values;
+            EXPECT_EQ(clean_values(preset.effects, values), values) << effect_name(addition.type);
+
+            // These turn the sound up, and that's too much for a few presets that already do the same.
+            auto name      = effect_name(addition.type);
+            bool is_louder = name == "Compressor" || name == "Dynamics";
+            EXPECT_TRUE(is_louder || checker.works(*catalog, slot, values)) << name;
+
+            // Every engine has a delay, and that's easy to tell apart.
+            if (name == "Delay")
+            {
+                added = values;
+            }
+        }
+
+        ASSERT_NE(added, preset.effects.values);
+
+        // The delay runs first where that's possible.
+        if (preset.effects.can_reorder)
+        {
+            auto last = std::ranges::find_if(added.order, [&](auto &&place) { return added.added[place] != ProcessorType::None; });
+            std::rotate(added.order.begin(), last, last + 1);
+            EXPECT_EQ(clean_values(preset.effects, added), added);
+            EXPECT_TRUE(checker.works(*catalog, slot, added));
+        }
+
+        auto values                    = default_values();
+        values[Parameter::PresetIndex] = to_normalized(Parameter::PresetIndex, (double)slot);
+        PluginState project{.values = values, .preset = preset.identity};
+        auto [own_audio, own_saved] = play_offline(project);
+
+        project.edits                   = {{.game = preset.identity.game, .fingerprint = preset.identity.fingerprint, .values = added}};
+        auto [added_audio, added_saved] = play_offline(project);
+        ASSERT_TRUE(added_saved);
+        EXPECT_NE(added_audio, own_audio);
+        EXPECT_EQ(added_saved->edits, project.edits);
+
+        auto [reopened_audio, reopened_saved] = play_offline(added_saved.value());
+        EXPECT_EQ(reopened_audio, added_audio);
+
+        // Only the added one is left.
+        for (std::size_t i{}; i < added.is_off.size(); ++i)
+        {
+            added.is_off[i] = preset.effects.types[i] != ProcessorType::None;
+        }
+
+        project.edits[0].values         = added;
+        auto [alone_audio, alone_saved] = play_offline(project);
+        EXPECT_NE(alone_audio, own_audio);
+        EXPECT_NE(alone_audio, added_audio);
+    }
+
+    if (engines.empty())
+    {
+        GTEST_SKIP() << "No game is installed.";
+    }
 }
 
 namespace

@@ -24,9 +24,9 @@ FadingSlot::FadingSlot(Engine &engine, std::int32_t preset, std::size_t replay_b
     m_engine{engine}, m_preset{preset}, m_slot{engine.allocate(preset)}, m_history{replay_blocks}, m_replay_blocks{replay_blocks}
 {}
 
-// `release_previous` only reads the old slot when there is one, so this can't throw.
 FadingSlot::~FadingSlot() // NOLINT(bugprone-exception-escape)
 {
+    // This only reads the old slot when there is one, so it can't throw.
     release_previous();
     m_engine.release(m_slot);
 }

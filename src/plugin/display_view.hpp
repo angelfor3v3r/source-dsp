@@ -51,6 +51,8 @@ private:
     void draw_spectrogram(VSTGUI::CDrawContext *context);
     void draw_spectrum(VSTGUI::CDrawContext *context);
     void draw_oscilloscope(VSTGUI::CDrawContext *context);
+
+    // Mono is a vertical line, and a sound on only one side leans that way.
     void draw_vectorscope(VSTGUI::CDrawContext *context);
 
     const Theme &m_theme;

@@ -34,6 +34,9 @@ public:
 // Dims and locks a view, or everything inside of it.
 void set_enabled(VSTGUI::CView *view, bool is_enabled);
 
+// Moves and resizes a view, along with the part of it that notices the mouse.
+void place_view(VSTGUI::CView *view, const VSTGUI::CRect &size);
+
 // The font for all of the editor's text.
 VSTGUI::SharedPointer<VSTGUI::CFontDesc> create_text_font();
 
@@ -45,8 +48,7 @@ template <class T>
 T *add_steam_control(VSTGUI::CViewContainer &container, const Theme &theme, std::string_view name, const VSTGUI::CRect &size)
 {
     T *control = (T *)create_steam_control(name, theme);
-    control->setViewSize(size, true);
-    control->setMouseableArea(size);
+    place_view(control, size);
     container.addView(control);
 
     return control;
@@ -91,9 +93,12 @@ private:
     VSTGUI::CRect up_button() const;
     VSTGUI::CRect down_button() const;
     VSTGUI::CRect track() const;
+
+    // As tall as the part of the content that's visible.
     VSTGUI::CRect handle() const;
-    void          scroll_by(double distance);
-    void          release();
+
+    void scroll_by(double distance);
+    void release();
 
     const Theme                                &m_theme;
     std::function<void(double)>                 m_on_scroll{};

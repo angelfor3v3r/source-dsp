@@ -58,6 +58,18 @@ protected:
     }
 };
 
+// Plays a sound through a preset with these values, without anything else around it.
+auto play_graph(const CatalogPreset &preset, const MixGraph &graph, const PresetValues &values, std::vector<StereoSample> sound)
+{
+    auto chain = preset.mix->create(graph, values, DEFAULT_SEED);
+    for (std::size_t i{}; i < sound.size(); i += BLOCK_FRAMES)
+    {
+        chain->process(std::span{sound}.subspan(i).first<BLOCK_FRAMES>());
+    }
+
+    return sound;
+}
+
 } // namespace
 
 TEST_F(VMixTest, PlaysEveryReverbLikeTheGame)
@@ -68,13 +80,7 @@ TEST_F(VMixTest, PlaysEveryReverbLikeTheGame)
         SCOPED_TRACE(m_catalog->label(slot));
 
         auto &preset   = (*m_catalog)[slot];
-        auto  expected = sound;
-        auto  chain    = preset.mix->create(preset.graph, preset.effects.values, DEFAULT_SEED);
-        for (std::size_t i{}; i < sound.size(); i += BLOCK_FRAMES)
-        {
-            chain->process(std::span{expected}.subspan(i).first<BLOCK_FRAMES>());
-        }
-
+        auto  expected = play_graph(preset, preset.graph, preset.effects.values, sound);
         EXPECT_EQ(count_differences(*m_effect, slot, sound, expected), 0u);
 
         // This one only makes loud bass quieter, so it leaves the noise alone.
@@ -102,12 +108,7 @@ TEST_F(DeadlockTest, PlaysInteriorsInTheMiddle)
         titles.emplace(m_catalog->title(slot));
 
         auto &preset = (*m_catalog)[slot];
-        auto  chain  = preset.mix->create(preset.graph, preset.effects.values, DEFAULT_SEED);
-        auto  result = sound;
-        for (std::size_t i{}; i < result.size(); i += BLOCK_FRAMES)
-        {
-            chain->process(std::span{result}.subspan(i).first<BLOCK_FRAMES>());
-        }
+        auto  result = play_graph(preset, preset.graph, preset.effects.values, sound);
 
         // The sound itself stays where it is, so take it out.
         std::ranges::transform(
@@ -268,17 +269,9 @@ TEST_F(VMixTest, PlaysTheSoundNextToItsReverb)
     auto  graph      = preset.graph;
     graph.adds_input = false;
 
-    auto sound       = make_noise(BLOCK_FRAMES * 20);
-    auto result      = sound;
-    auto reverb      = sound;
-    auto chain       = preset.mix->create(preset.graph, preset.effects.values, DEFAULT_SEED);
-    auto reverb_only = preset.mix->create(graph, preset.effects.values, DEFAULT_SEED);
-    for (std::size_t i{}; i < sound.size(); i += BLOCK_FRAMES)
-    {
-        chain->process(std::span{result}.subspan(i).first<BLOCK_FRAMES>());
-        reverb_only->process(std::span{reverb}.subspan(i).first<BLOCK_FRAMES>());
-    }
-
+    auto sound  = make_noise(BLOCK_FRAMES * 20);
+    auto result = play_graph(preset, preset.graph, preset.effects.values, sound);
+    auto reverb = play_graph(preset, graph, preset.effects.values, sound);
     std::ranges::transform(
         reverb,
         sound,
@@ -291,6 +284,64 @@ TEST_F(VMixTest, PlaysTheSoundNextToItsReverb)
     auto voice_chat = find_slot([](auto &&other) { return other.identity.name == "Voice Chat"; });
     ASSERT_NE(voice_chat, 0u);
     EXPECT_FALSE((*m_catalog)[voice_chat].graph.adds_input);
+}
+
+TEST_F(VMixTest, RunsEffectsInAnotherOrder)
+{
+    std::size_t reordered_count{};
+    std::size_t between_count{};
+    std::size_t changed_count{};
+    for (auto &&slot : m_slots)
+    {
+        SCOPED_TRACE(m_catalog->label(slot));
+
+        auto &preset = (*m_catalog)[slot];
+        auto  play   = [&](const PresetValues &values, const std::vector<StereoSample> &sound)
+        { return play_graph(preset, preset.graph, values, sound); };
+
+        auto changed = preset.effects;
+        auto place   = changed.add(ProcessorType::MixFilter);
+        if (!changed.can_reorder || !place)
+        {
+            continue;
+        }
+
+        ++reordered_count;
+
+        auto only_filter = changed.values;
+        std::ranges::fill_n(only_filter.is_off.begin(), (std::ptrdiff_t)place.value(), true);
+
+        // Moving it to the front has to sound like filtering the sound first.
+        auto first  = changed.values;
+        auto filter = std::ranges::find(first.order, place.value());
+        std::rotate(first.order.begin(), filter, filter + 1);
+
+        auto sound = make_noise(BLOCK_FRAMES * 20);
+        EXPECT_TRUE(play(first, sound) == play(preset.effects.values, play(only_filter, sound)));
+        EXPECT_TRUE(play(changed.values, sound) == play(only_filter, play(preset.effects.values, sound)));
+
+        if (place.value() < 2)
+        {
+            continue;
+        }
+
+        ++between_count;
+
+        // Right before the last one, it's in the middle of the preset.
+        auto between = changed.values;
+        std::swap(between.order[place.value()], between.order[place.value() - 1]);
+        EXPECT_FALSE(play(between, sound) == play(first, sound));
+        EXPECT_FALSE(play(between, sound) == play(changed.values, sound));
+
+        // The preset's own effects trade places. That makes no difference between effects like an echo and a diffusor.
+        auto reversed = preset.effects.values;
+        std::ranges::reverse(std::span{reversed.order}.first(place.value()));
+        changed_count += play(reversed, sound) != play(preset.effects.values, sound) ? 1 : 0;
+    }
+
+    EXPECT_GT(reordered_count, 0u);
+    EXPECT_GT(between_count, 0u);
+    EXPECT_GT(changed_count, 0u);
 }
 
 // Every change makes a new chain, which has no sound in it yet. We found that this cut off the old one's tail.

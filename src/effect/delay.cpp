@@ -240,7 +240,6 @@ void Delay::update_filter(const DelaySettings &settings)
     m_safe_filter_slot.start(FILTER_PRESET, m_safe_levels);
 }
 
-// Holds samples and rounds them. The input is already 16-bit at the engine's sample rate, so the highest settings change nothing.
 void Delay::reduce(Block &block, const DelaySettings &settings) noexcept
 {
     auto hold_step = settings.sample_rate / ENGINE_SAMPLE_RATE;

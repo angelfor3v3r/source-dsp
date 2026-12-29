@@ -161,6 +161,13 @@ void copy_text(const T &text, Output &&output) noexcept
 // The last part of a path, for messages. `path::string` uses the PC's own code page on Windows, and throws if a letter isn't in it.
 std::string file_name(const std::filesystem::path &path) noexcept;
 
+// Returns a function from an object's virtual table as a `T`, for classes from a game that we don't have the real type of.
+template <class T>
+auto get_virtual(void *object, std::uint16_t index) noexcept
+{
+    return (T)(*(void ***)object)[index];
+}
+
 // Copies a value out of a file's bytes, or returns nothing if they end before it.
 template <class T>
 std::optional<T> read_value(std::string_view bytes, std::size_t offset) noexcept

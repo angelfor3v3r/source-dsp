@@ -50,8 +50,8 @@ public:
     void note(std::size_t slot, const PresetValues &values);
 
     // Returns the step to apply, or `nullptr` when there isn't one. It's only valid until the next edit.
-    const HistoryStep *undo();
-    const HistoryStep *redo();
+    HistoryStep *undo();
+    HistoryStep *redo();
 
     bool can_undo() const noexcept { return m_position > 0; }
     bool can_redo() const noexcept { return m_position < m_steps.size(); }

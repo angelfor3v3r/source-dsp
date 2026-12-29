@@ -55,10 +55,18 @@ public:
         Steinberg::Vst::SpeakerArrangement *outputs,
         Steinberg::int32                    output_count
     ) override;
+
+    // Hosts call this before they start the audio, so loading here never blocks it.
     Steinberg::tresult PLUGIN_API setupProcessing(Steinberg::Vst::ProcessSetup &setup) override;
+
     Steinberg::tresult PLUGIN_API setActive(Steinberg::TBool state) override;
+
+    // FL Studio turns this off and right back on to cut off echoes and reverb. Hosts can do it on the audio thread, so this has to be quick.
     Steinberg::tresult PLUGIN_API setProcessing(Steinberg::TBool state) override;
-    Steinberg::uint32 PLUGIN_API  getLatencySamples() override;
+
+    // Only the voice codecs are slow enough that the host has to know. The low quality rates and Half-Life's rooms add about 2 ms each.
+    Steinberg::uint32 PLUGIN_API getLatencySamples() override;
+
     Steinberg::uint32 PLUGIN_API  getTailSamples() override { return Steinberg::Vst::kInfiniteTail; }
     Steinberg::tresult PLUGIN_API process(Steinberg::Vst::ProcessData &data) override;
     Steinberg::tresult PLUGIN_API setState(Steinberg::IBStream *stream) override;
@@ -79,9 +87,12 @@ private:
         float output = 1.0f;
     };
 
-    void           reset();
-    void           clear_sound();
-    void           fade_out(float *const *outputs, std::size_t frame_count);
+    void reset();
+    void clear_sound();
+
+    // Cutting the sound off right away would click.
+    void fade_out(float *const *outputs, std::size_t frame_count);
+
     auto           plain(Parameter parameter) const noexcept { return to_plain(parameter, m_values[parameter]); }
     std::size_t    preset_slot() const noexcept;
     Levels         target_levels() const;

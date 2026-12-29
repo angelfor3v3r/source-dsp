@@ -52,13 +52,23 @@ private:
 
     static LRESULT CALLBACK on_message(HWND window, UINT message, WPARAM wparam, LPARAM lparam, UINT_PTR id, DWORD_PTR theme);
 
-    int     scale(int pixels) const noexcept;
-    void    style(HMENU menu) noexcept;
-    void    split(HMENU menu) const noexcept;
-    void    style_tooltip(HWND tooltip) noexcept;
-    void    place_tooltip(HWND tooltip) const noexcept;
-    SIZE    measure(const Item &item) const noexcept;
-    void    draw(const DRAWITEMSTRUCT &drawn) const noexcept;
+    int scale(int pixels) const noexcept;
+
+    // Takes over every item right before the menu opens. Submenus add to the same list, since their parent is still on the screen.
+    void style(HMENU menu) noexcept;
+
+    // Splits a long menu into columns that fit the screen. VSTGUI can do that too, but not with 160 items or more.
+    void split(HMENU menu) const noexcept;
+
+    void style_tooltip(HWND tooltip) noexcept;
+
+    // VSTGUI puts the whole text on one line, and Windows picks the size before our font is set. This wraps the text and makes the tooltip fit it.
+    void place_tooltip(HWND tooltip) const noexcept;
+
+    SIZE measure(const Item &item) const noexcept;
+    void draw(const DRAWITEMSTRUCT &drawn) const noexcept;
+
+    // Jumps to the next item that starts with this letter. Windows can't do that itself, since it can't read the text of items it doesn't draw.
     LRESULT find_letter(HMENU menu, wchar_t letter) const noexcept;
 
     HWND              m_window{};

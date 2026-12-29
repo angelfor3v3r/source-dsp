@@ -257,8 +257,6 @@ Effect::Changes Effect::changes_between(const EffectOrder &before, const EffectO
     return changes;
 }
 
-// To change the order without a click, this fades to silence everywhere the sound is about to take another path, and back in on the next block. The
-// effects keep running the whole time, so echoes and reverb don't get cut off.
 void Effect::run_effects()
 {
     auto next      = m_settings.order;
@@ -368,14 +366,14 @@ std::int32_t Effect::engine_preset() const
 {
     auto &preset = (*m_catalog)[m_settings.preset];
 
-    return EnginePreset{.types = preset.effects.types, .values = preset_values()}.is_empty() ? 0 : preset.engine_preset;
+    return preset.effects.with(preset_values()).is_empty() ? 0 : preset.engine_preset;
 }
 
 ChainSettings Effect::chain_settings() const
 {
     auto &preset      = (*m_catalog)[m_settings.preset];
     bool  is_in_chain = preset.is_room || preset.mix != nullptr;
-    if (!is_in_chain || EnginePreset{.types = preset.effects.types, .values = preset_values()}.is_empty())
+    if (!is_in_chain || preset.effects.with(preset_values()).is_empty())
     {
         return {.seed = m_seed};
     }
@@ -452,14 +450,13 @@ void Effect::update_chain()
     m_chain->start(m_chain_builder->take());
 }
 
-// Slots copy their preset when they start, so this doesn't change one that's playing.
 void Effect::write_preset()
 {
     m_preset_values = preset_values();
     auto preset     = engine_preset();
     if (preset != 0)
     {
-        m_engine->write_preset(preset, {.types = (*m_catalog)[m_settings.preset].effects.types, .values = m_preset_values});
+        m_engine->write_preset(preset, (*m_catalog)[m_settings.preset].effects.with(m_preset_values));
     }
 }
 

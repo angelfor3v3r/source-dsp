@@ -143,7 +143,6 @@ int MenuTheme::scale(int pixels) const noexcept
     return (int)std::lround(pixels * m_zoom * GetDpiForWindow(m_window) / USER_DEFAULT_SCREEN_DPI);
 }
 
-// Takes over every item right before the menu opens. Submenus add to the same list, since their parent is still on the screen.
 void MenuTheme::style(HMENU menu) noexcept
 {
     m_font.reset(create_font(L"Tahoma", scale(FONT_PIXELS), DEFAULT_CHARSET));
@@ -183,7 +182,6 @@ void MenuTheme::style(HMENU menu) noexcept
     split(menu);
 }
 
-// Splits a long menu into columns that fit the screen. VSTGUI can do that too, but not with 160 items or more.
 void MenuTheme::split(HMENU menu) const noexcept
 {
     struct Row
@@ -259,9 +257,9 @@ void MenuTheme::split(HMENU menu) const noexcept
     }
 }
 
-// VSTGUI makes one tooltip and reuses it. Windows ignores its colors unless the theme is off.
 void MenuTheme::style_tooltip(HWND tooltip) noexcept
 {
+    // VSTGUI makes one tooltip and reuses it.
     if (tooltip == m_tooltip)
     {
         return;
@@ -269,13 +267,14 @@ void MenuTheme::style_tooltip(HWND tooltip) noexcept
 
     m_tooltip = tooltip;
     m_tooltip_font.reset(create_font(L"Tahoma", scale(FONT_PIXELS), DEFAULT_CHARSET));
+
+    // Windows ignores these colors unless its own theme is off.
     SetWindowTheme(tooltip, L"", L"");
     SendMessage(tooltip, TTM_SETTIPBKCOLOR, m_colors.tooltip_background, 0);
     SendMessage(tooltip, TTM_SETTIPTEXTCOLOR, m_colors.tooltip_text, 0);
     SendMessage(tooltip, WM_SETFONT, (WPARAM)m_tooltip_font.get(), FALSE);
 }
 
-// VSTGUI puts the whole text on one line, and Windows picks the size before our font is set. This wraps the text and makes the tooltip fit it.
 void MenuTheme::place_tooltip(HWND tooltip) const noexcept
 {
     SendMessage(tooltip, TTM_SETMAXTIPWIDTH, 0, scale(TOOLTIP_WIDTH));
@@ -344,7 +343,6 @@ void MenuTheme::draw(const DRAWITEMSTRUCT &drawn) const noexcept
     RestoreDC(dc, state);
 }
 
-// Windows can't read the text of items it doesn't draw, so jumping to the next item that starts with a letter happens here.
 LRESULT MenuTheme::find_letter(HMENU menu, wchar_t letter) const noexcept
 {
     auto count    = (UINT)GetMenuItemCount(menu);

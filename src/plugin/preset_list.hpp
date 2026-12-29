@@ -1,5 +1,6 @@
 #pragma once
 
+#include "drag_list.hpp"
 #include "effect/preset_values.hpp"
 #include "engine/engine.hpp"
 #include "parameters.hpp"
@@ -13,6 +14,8 @@
 #include <vstgui/lib/controls/icontrollistener.h>
 #include <vstgui/lib/cview.h>
 #include <vstgui/lib/cviewcontainer.h>
+#include <vstgui/lib/cvstguitimer.h>
+#include <vstgui/lib/vstguibase.h>
 
 #include <cstddef>
 #include <functional>
@@ -58,27 +61,56 @@ private:
     {
         std::size_t        effect{};
         VSTGUI::CCheckBox *check_box{};
+
+        // Null if the effects can't be dragged into another order.
+        VSTGUI::CView *handle{};
     };
 
+    // Removes an effect that was added to the preset.
+    struct RemoveButton
+    {
+        std::size_t          effect{};
+        VSTGUI::CTextButton *button{};
+    };
+
+    void set_values(const PresetValues &values);
+    void change_values(const PresetValues &values);
+    void change_order(const DragList::Order &rows);
+    void open_add_menu();
+    void close_text_box();
     void add_rows();
-    void add_switch(std::size_t effect, double top);
-    void add_knob(std::size_t effect, const PresetKnob &knob, double top);
+
+    // Adds everything that belongs to one effect, and returns its height.
+    double add_section(std::size_t effect, bool has_handle);
+
+    void add_switch(VSTGUI::CViewContainer &section, std::size_t effect, bool has_handle);
+    void add_knob(VSTGUI::CViewContainer &section, std::size_t effect, const PresetKnob &knob, double top);
     void show_values();
     void finish_edit();
 
     // The scroll view only knows its new height once this is in it.
-    void fit_scroll_view();
+    void fit_scroll_view(double position = 0.0);
 
     const Theme                              &m_theme;
     std::function<void(const PresetChange &)> m_on_change{};
     std::function<void(bool)>                 m_on_edit{};
     std::vector<Row>                          m_rows{};
     std::vector<EffectSwitch>                 m_switches{};
+    std::vector<RemoveButton>                 m_remove_buttons{};
+    VSTGUI::CTextButton                      *m_add_button{};
+    DragList                                 *m_list{};
     EnginePreset                              m_preset{};
-    PresetValues                              m_values{};
-    std::size_t                               m_slot{};
-    bool                                      m_is_locked{};
-    bool                                      m_is_editing{};
+
+    // The preset with its added effects, and the values that Ctrl+click goes back to.
+    EnginePreset m_original{};
+
+    // Clicking a button can add or remove rows, but that button is still in use then. This changes them right after.
+    VSTGUI::SharedPointer<VSTGUI::CVSTGUITimer> m_rows_timer{};
+
+    PresetValues m_values{};
+    std::size_t  m_slot{};
+    bool         m_is_locked{};
+    bool         m_is_editing{};
 };
 
 } // namespace source_dsp

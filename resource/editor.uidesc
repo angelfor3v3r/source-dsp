@@ -88,6 +88,7 @@
 			"PresetPlace": "73",
 			"DelayPlace": "74",
 			"Seed": "75",
+			"QualityMono": "76",
 			"Status": "1000"
 		},
 		"colors": {
@@ -326,7 +327,7 @@
 									"class": "CScrollView",
 									"custom-view-name": "SmoothScrollView",
 									"visible-when": "effects-tab",
-									"container-size": "315, 1058",
+									"container-size": "315, 1088",
 									"horizontal-scrollbar": "false",
 									"vertical-scrollbar": "true",
 									"overlay-scrollbars": "false",
@@ -345,7 +346,7 @@
 											"custom-view-name": "EffectsList",
 											"transparent": "true",
 											"origin": "0, 0",
-											"size": "315, 1058"
+											"size": "315, 1088"
 										},
 										"children": {
 											"CViewContainer": {
@@ -353,7 +354,7 @@
 													"class": "CViewContainer",
 													"transparent": "true",
 													"origin": "0, -4",
-													"size": "315, 76"
+													"size": "315, 106"
 												},
 												"children": {
 													"CView": {
@@ -388,7 +389,7 @@
 															"transparent": "true",
 															"enabled-by": "quality",
 															"origin": "106, 12",
-															"size": "209, 54"
+															"size": "209, 84"
 														},
 														"children": {
 															"CTextLabel": {
@@ -444,6 +445,16 @@
 																	"origin": "126, 30",
 																	"size": "54, 24"
 																}
+															},
+															"CCheckBox": {
+																"attributes": {
+																	"class": "CCheckBox",
+																	"custom-view-name": "SteamCheckBox",
+																	"control-tag": "QualityMono",
+																	"title": "Mono",
+																	"origin": "0, 60",
+																	"size": "80, 24"
+																}
 															}
 														}
 													}
@@ -453,7 +464,7 @@
 												"attributes": {
 													"class": "CViewContainer",
 													"transparent": "true",
-													"origin": "0, 72",
+													"origin": "0, 102",
 													"size": "315, 136"
 												},
 												"children": {
@@ -700,7 +711,7 @@
 												"attributes": {
 													"class": "CViewContainer",
 													"transparent": "true",
-													"origin": "0, 208",
+													"origin": "0, 238",
 													"size": "315, 106"
 												},
 												"children": {
@@ -882,7 +893,7 @@
 												"attributes": {
 													"class": "CViewContainer",
 													"transparent": "true",
-													"origin": "0, 314",
+													"origin": "0, 344",
 													"size": "315, 76"
 												},
 												"children": {
@@ -1019,7 +1030,7 @@
 												"attributes": {
 													"class": "CViewContainer",
 													"transparent": "true",
-													"origin": "0, 390",
+													"origin": "0, 420",
 													"size": "315, 76"
 												},
 												"children": {
@@ -1157,7 +1168,7 @@
 												"attributes": {
 													"class": "CViewContainer",
 													"transparent": "true",
-													"origin": "0, 466",
+													"origin": "0, 496",
 													"size": "315, 106"
 												},
 												"children": {
@@ -1293,7 +1304,7 @@
 												"attributes": {
 													"class": "CViewContainer",
 													"transparent": "true",
-													"origin": "0, 572",
+													"origin": "0, 602",
 													"size": "315, 76"
 												},
 												"children": {
@@ -1430,7 +1441,7 @@
 												"attributes": {
 													"class": "CViewContainer",
 													"transparent": "true",
-													"origin": "0, 648",
+													"origin": "0, 678",
 													"size": "315, 106"
 												},
 												"children": {
@@ -1589,7 +1600,7 @@
 												"attributes": {
 													"class": "CViewContainer",
 													"transparent": "true",
-													"origin": "0, 754",
+													"origin": "0, 784",
 													"size": "315, 76"
 												},
 												"children": {
@@ -1726,7 +1737,7 @@
 												"attributes": {
 													"class": "CViewContainer",
 													"transparent": "true",
-													"origin": "0, 830",
+													"origin": "0, 860",
 													"size": "315, 136"
 												},
 												"children": {
@@ -1953,7 +1964,7 @@
 												"attributes": {
 													"class": "CViewContainer",
 													"transparent": "true",
-													"origin": "0, 966",
+													"origin": "0, 996",
 													"size": "315, 46"
 												},
 												"children": {
@@ -2017,7 +2028,7 @@
 												"attributes": {
 													"class": "CViewContainer",
 													"transparent": "true",
-													"origin": "0, 1012",
+													"origin": "0, 1042",
 													"size": "315, 46"
 												},
 												"children": {

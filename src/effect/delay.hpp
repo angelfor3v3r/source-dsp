@@ -89,8 +89,11 @@ private:
 
     static Routing route(const DelaySettings &settings) noexcept;
 
-    void         update_filter(const DelaySettings &settings);
-    void         reduce(Block &block, const DelaySettings &settings) noexcept;
+    void update_filter(const DelaySettings &settings);
+
+    // Holds samples and rounds them. The input is already 16-bit at the engine's sample rate, so the highest settings change nothing.
+    void reduce(Block &block, const DelaySettings &settings) noexcept;
+
     StereoSample read(std::size_t delay, std::size_t offset) const noexcept;
 
     Engine                   &m_engine;

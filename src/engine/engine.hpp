@@ -10,6 +10,7 @@
 #include <expected>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -100,20 +101,67 @@ constexpr std::size_t MAX_PROCESSOR_COUNT = 6;
 
 using ProcessorValues = std::array<float, 16>;
 
+// Which effect runs first, second and so on. These are places in the preset, so an effect keeps its place when it moves.
+using ProcessorOrder = std::array<std::uint8_t, MAX_PROCESSOR_COUNT>;
+
+constexpr ProcessorOrder DEFAULT_PROCESSOR_ORDER{0, 1, 2, 3, 4, 5};
+
+static_assert(DEFAULT_PROCESSOR_ORDER.back() == MAX_PROCESSOR_COUNT - 1);
+
 // What can be changed about each effect in a preset.
 struct PresetValues
 {
     std::array<ProcessorValues, MAX_PROCESSOR_COUNT> processors{};
     std::array<bool, MAX_PROCESSOR_COUNT>            is_off{};
 
+    // Effects that were added in places that the preset doesn't use.
+    std::array<ProcessorType, MAX_PROCESSOR_COUNT> added{};
+
+    ProcessorOrder order = DEFAULT_PROCESSOR_ORDER;
+
     bool operator== (const PresetValues &) const = default;
 };
 
-// The effects in a preset, in the order they run.
+// An effect that can be added to a preset. Its values come from one of the game's own presets.
+struct AddableEffect
+{
+    ProcessorType   type{};
+    ProcessorValues values{};
+
+    // Only Source 2's effects need these. `MixGraph` has the ones for a preset's own effects.
+    std::vector<std::byte> settings{};
+    float                  mix = 1.0f;
+};
+
+// The effects in a preset.
 struct EnginePreset
 {
     std::array<ProcessorType, MAX_PROCESSOR_COUNT> types{};
     PresetValues                                   values{};
+
+    // How many effects it can have, added ones included.
+    std::size_t limit{};
+
+    // Whether it can only have one of each effect, like Half-Life's rooms.
+    bool is_one_of_each{};
+
+    // Whether its effects can run in another order. That only works if they run one after another, and Half-Life's rooms have a fixed order.
+    bool can_reorder{};
+
+    // What can be added. Null if there's nothing.
+    std::shared_ptr<std::vector<AddableEffect>> additions{};
+
+    // Returns `nullptr` if the engine doesn't have this effect.
+    AddableEffect *find_addition(ProcessorType type) const noexcept;
+
+    // Whether there's room for this effect, and it's allowed here.
+    bool can_add(ProcessorType type) const noexcept;
+
+    // Adds an effect in the first free place and returns that place. Returns nothing if it can't be added.
+    std::optional<std::size_t> add(ProcessorType type) noexcept;
+
+    // Returns the preset with changed values, including the effects they add.
+    EnginePreset with(const PresetValues &changed) const noexcept;
 
     // True if it has no effects, or if they're all off.
     bool is_empty() const noexcept;

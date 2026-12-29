@@ -43,18 +43,17 @@ void SmoothScrollView::scroll_by(double distance)
     scroll_to(m_exact_position + distance);
 }
 
-void SmoothScrollView::set_content_height(double height)
+void SmoothScrollView::set_content_height(double height, double position)
 {
     m_timer.stop();
     setContainerSize({0.0, 0.0, getContainerSize().getWidth(), height});
     if (m_scroll_bar != nullptr)
     {
         // VSTGUI lays out its own views again for the new size, and it has no place for this one.
-        m_scroll_bar->setViewSize(scroll_bar_area());
-        m_scroll_bar->setMouseableArea(scroll_bar_area());
+        place_view(m_scroll_bar, scroll_bar_area());
     }
 
-    scroll_to(0.0);
+    scroll_to(position);
 }
 
 void SmoothScrollView::onMouseWheelEvent(VSTGUI::MouseWheelEvent &event)
@@ -63,7 +62,8 @@ void SmoothScrollView::onMouseWheelEvent(VSTGUI::MouseWheelEvent &event)
     auto now = Clock::now();
     if (now - m_last_scroll > SCROLL_PAUSE)
     {
-        CViewContainer::onMouseWheelEvent(event);
+        // `CScrollView` would scroll here already.
+        CViewContainer::onMouseWheelEvent(event); // NOLINT(bugprone-parent-virtual-call)
         if (event.consumed)
         {
             return;
@@ -87,7 +87,6 @@ void SmoothScrollView::onMouseWheelEvent(VSTGUI::MouseWheelEvent &event)
     m_target = std::clamp(m_target - event.deltaY * WHEEL_STEP, 0.0, furthest());
 }
 
-// VSTGUI's scrollbar reports here whenever the view scrolls, for example to show a control that was tabbed to.
 void SmoothScrollView::valueChanged(VSTGUI::CControl *control)
 {
     CScrollView::valueChanged(control);
@@ -117,7 +116,9 @@ bool SmoothScrollView::attached(VSTGUI::CView *parent)
                 scroll_to(position);
             }
         };
-        CViewContainer::addView(m_scroll_bar, nullptr);
+
+        // `CScrollView` would put it inside of the part that scrolls.
+        CViewContainer::addView(m_scroll_bar, nullptr); // NOLINT(bugprone-parent-virtual-call)
         place_content();
     }
 
@@ -141,7 +142,6 @@ VSTGUI::CRect SmoothScrollView::scroll_bar_area() const
     return {getWidth() - SteamScrollBar::WIDTH, 0.0, getWidth(), getHeight()};
 }
 
-// The box for typing a value is its own window, which wouldn't move along.
 void SmoothScrollView::close_text_box()
 {
     if (dynamic_cast<VSTGUI::CTextEdit *>(getFrame()->getFocusView()) != nullptr)
@@ -177,7 +177,6 @@ double SmoothScrollView::to_whole_pixel(double position) const
     return std::round(position * scale) / scale;
 }
 
-// VSTGUI rounds the offset before scaling it, which can end between two pixels on the screen. Move the content the rest of the way.
 void SmoothScrollView::place_content()
 {
     auto *content = getView(0);

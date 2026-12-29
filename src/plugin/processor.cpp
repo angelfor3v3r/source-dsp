@@ -120,7 +120,6 @@ Processor::setBusArrangements(Vst::SpeakerArrangement *inputs, int32 input_count
     return AudioEffect::setBusArrangements(inputs, input_count, outputs, output_count);
 }
 
-// Hosts call this before they start the audio, so loading here never blocks it.
 tresult PLUGIN_API Processor::setupProcessing(Vst::ProcessSetup &setup)
 {
     auto result = AudioEffect::setupProcessing(setup);
@@ -183,7 +182,6 @@ tresult PLUGIN_API Processor::setActive(TBool state)
     return AudioEffect::setActive(state);
 }
 
-// FL Studio turns this off and right back on to cut off echoes and reverb. Hosts can do it on the audio thread, so this has to be quick.
 tresult PLUGIN_API Processor::setProcessing(TBool state)
 {
     auto now = std::chrono::steady_clock::now();
@@ -389,15 +387,14 @@ tresult PLUGIN_API Processor::getState(IBStream *stream)
 
 std::vector<PresetEdit> Processor::check_edits(const std::vector<PresetEdit> &edits)
 {
-    auto checked = edits;
-    for (std::size_t slot = 1; slot < PRESET_SLOT_COUNT && !edits.empty(); ++slot)
+    auto checked = clean_edits(*m_catalog, edits);
+    for (std::size_t slot = 1; slot < PRESET_SLOT_COUNT && !checked.empty(); ++slot)
     {
         auto &preset = (*m_catalog)[slot];
-        auto *values = preset.is_available ? find_edit(edits, preset) : nullptr;
-        if (values != nullptr)
+        auto *values = preset.is_available ? find_edit(checked, preset) : nullptr;
+        if (values != nullptr && !m_preset_checker.works(*m_catalog, slot, *values))
         {
-            auto cleaned = clean_values(preset.effects, *values);
-            store_edit(checked, preset, m_preset_checker.works(*m_catalog, slot, cleaned) ? cleaned : preset.effects.values);
+            store_edit(checked, preset, preset.effects.values);
         }
     }
 
@@ -491,7 +488,6 @@ void Processor::clear_sound()
     m_fade_out_frames = 0;
 }
 
-// Cutting the sound off right away would click.
 void Processor::fade_out(float *const *outputs, std::size_t frame_count)
 {
     if (m_fade_out_frames == 0)
@@ -540,7 +536,6 @@ void Processor::reset()
     }
 }
 
-// Only the voice codecs are slow enough that the host has to know. The low quality rates and Half-Life's rooms add about 2 ms each.
 uint32 PLUGIN_API Processor::getLatencySamples()
 {
     return m_effect != nullptr
@@ -749,9 +744,10 @@ EffectSettings Processor::effect_settings() const
             },
         .quality =
             {
-                .is_on = plain(Parameter::QualityOn) >= 0.5,
-                .rate  = (SoundRate)std::lround(plain(Parameter::QualityRate)),
-                .bits  = (std::int32_t)std::lround(plain(Parameter::QualityBits)),
+                .is_on   = plain(Parameter::QualityOn) >= 0.5,
+                .rate    = (SoundRate)std::lround(plain(Parameter::QualityRate)),
+                .bits    = (std::int32_t)std::lround(plain(Parameter::QualityBits)),
+                .is_mono = plain(Parameter::QualityMono) >= 0.5,
             },
         .voice =
             {

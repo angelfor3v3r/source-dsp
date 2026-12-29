@@ -155,8 +155,8 @@ add_library(source_dsp_plugin STATIC
     src/plugin/controller.hpp
     src/plugin/display_view.cpp
     src/plugin/display_view.hpp
-    src/plugin/effects_list.cpp
-    src/plugin/effects_list.hpp
+    src/plugin/drag_list.cpp
+    src/plugin/drag_list.hpp
     src/plugin/frame_timer.cpp
     src/plugin/frame_timer.hpp
     src/plugin/games_page.cpp

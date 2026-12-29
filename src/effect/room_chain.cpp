@@ -51,7 +51,7 @@ static_assert(RoomProcess::FRAME_COUNT == LowRates::KHZ22_FRAMES);
 
 EnginePreset to_effects(const RoomValues &values) noexcept
 {
-    EnginePreset effects{};
+    EnginePreset effects{.limit = ROOM_PARTS.size(), .is_one_of_each = true};
     std::size_t  count{};
     for (auto &&part : ROOM_PARTS)
     {

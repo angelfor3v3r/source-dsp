@@ -84,14 +84,14 @@ void History::note(std::size_t slot, const PresetValues &values)
     }
 }
 
-const HistoryStep *History::undo()
+HistoryStep *History::undo()
 {
     finish();
 
     return can_undo() ? &m_steps[--m_position] : nullptr;
 }
 
-const HistoryStep *History::redo()
+HistoryStep *History::redo()
 {
     finish();
 

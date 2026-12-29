@@ -1,6 +1,5 @@
-#include "effects_list.hpp"
+#include "drag_list.hpp"
 
-#include "effect/effect_order.hpp"
 #include "smooth_scroll_view.hpp"
 #include "steam_controls.hpp"
 #include "theme.hpp"
@@ -15,7 +14,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <numeric>
 #include <utility>
+#include <vector>
 
 namespace source_dsp
 {
@@ -27,45 +28,49 @@ namespace
 constexpr auto HANDLE_WIDTH  = 24.0;
 constexpr auto HANDLE_BOTTOM = 36.0;
 
-// Every row starts with a divider, and this hides the first one.
-constexpr auto FIRST_TOP = -4.0;
-
 // How close to the edge the mouse has to be to scroll, and how far that goes in a second at the edge, both in pixels.
 constexpr auto SCROLL_EDGE  = 30.0;
 constexpr auto SCROLL_SPEED = 500.0;
 
 } // namespace
 
-EffectsList::EffectsList(const Theme &theme, std::function<void(EffectOrder)> on_change) :
+DragList::DragList(const Theme &theme, std::function<void(Order)> on_change) :
     CViewContainer{{}}, m_theme{theme}, m_on_change{std::move(on_change)}, m_timer{[this](double seconds) { scroll(seconds); }}
 {}
 
-void EffectsList::find_rows()
+void DragList::find_rows()
 {
-    for (std::size_t i{}; i < m_rows.size(); ++i)
+    m_rows.clear();
+    for (std::uint32_t i{}; i < getNbViews(); ++i)
     {
-        m_rows[i] = getView((std::uint32_t)i);
+        m_rows.emplace_back(getView(i));
     }
 
+    m_order.resize(m_rows.size());
+    std::iota(m_order.begin(), m_order.end(), std::size_t{});
     place_rows();
 }
 
-void EffectsList::set_order(const EffectOrder &order)
+void DragList::set_order(const Order &order)
 {
-    if (m_dragged == nullptr && order != m_order)
+    // During a drag, `m_order` already has the dragged row in its new place.
+    bool is_dragging = m_dragged != nullptr;
+    if (order.size() != m_rows.size() || order == (is_dragging ? m_order_before : m_order))
     {
-        m_order = order;
-        place_rows();
+        return;
     }
+
+    m_order = order;
+    is_dragging ? stop_drag() : place_rows();
 }
 
-void EffectsList::onMouseDownEvent(VSTGUI::MouseDownEvent &event)
+void DragList::onMouseDownEvent(VSTGUI::MouseDownEvent &event)
 {
     auto position = event.mousePosition - getViewSize().getTopLeft();
-    auto row      = std::ranges::find_if(m_rows, [&](VSTGUI::CView *view) { return view != nullptr && view->getViewSize().pointInside(position); });
+    auto row      = std::ranges::find_if(m_rows, [&](VSTGUI::CView *view) { return view->getViewSize().pointInside(position); });
     bool is_handle =
         row != m_rows.end() && position.x < HANDLE_WIDTH && position.y - (*row)->getViewSize().top < HANDLE_BOTTOM && event.buttonState.isLeft();
-    if (!is_handle)
+    if (!is_handle || m_is_locked)
     {
         CViewContainer::onMouseDownEvent(event);
 
@@ -75,8 +80,12 @@ void EffectsList::onMouseDownEvent(VSTGUI::MouseDownEvent &event)
     event.consumed = true;
     if (event.modifiers.is(VSTGUI::ModifierKey::Control))
     {
-        // Ctrl+click resets the order, like it resets a control.
-        set_order(DEFAULT_EFFECT_ORDER);
+        // Ctrl+click puts it back in its own slot, like it resets a control.
+        auto slot  = row - m_rows.begin();
+        auto order = m_order;
+        std::erase(order, (std::size_t)slot);
+        order.insert(order.begin() + slot, (std::size_t)slot);
+        set_order(order);
         m_on_change(m_order);
         event.ignoreFollowUpMoveAndUpEvents(true);
 
@@ -86,7 +95,7 @@ void EffectsList::onMouseDownEvent(VSTGUI::MouseDownEvent &event)
     start_drag(*row, position.y);
 }
 
-void EffectsList::onMouseMoveEvent(VSTGUI::MouseMoveEvent &event)
+void DragList::onMouseMoveEvent(VSTGUI::MouseMoveEvent &event)
 {
     if (m_dragged == nullptr)
     {
@@ -100,7 +109,7 @@ void EffectsList::onMouseMoveEvent(VSTGUI::MouseMoveEvent &event)
     event.consumed = true;
 }
 
-void EffectsList::onMouseUpEvent(VSTGUI::MouseUpEvent &event)
+void DragList::onMouseUpEvent(VSTGUI::MouseUpEvent &event)
 {
     if (m_dragged == nullptr)
     {
@@ -118,7 +127,7 @@ void EffectsList::onMouseUpEvent(VSTGUI::MouseUpEvent &event)
     event.consumed = true;
 }
 
-void EffectsList::onMouseCancelEvent(VSTGUI::MouseCancelEvent &event)
+void DragList::onMouseCancelEvent(VSTGUI::MouseCancelEvent &event)
 {
     if (m_dragged == nullptr)
     {
@@ -132,14 +141,14 @@ void EffectsList::onMouseCancelEvent(VSTGUI::MouseCancelEvent &event)
     event.consumed = true;
 }
 
-bool EffectsList::removed(VSTGUI::CView *parent)
+bool DragList::removed(VSTGUI::CView *parent)
 {
     m_timer.stop();
 
     return CViewContainer::removed(parent);
 }
 
-void EffectsList::start_drag(VSTGUI::CView *row, double y)
+void DragList::start_drag(VSTGUI::CView *row, double y)
 {
     // The box for typing a value is its own window, which wouldn't move along.
     getFrame()->setFocusView(nullptr);
@@ -160,7 +169,7 @@ void EffectsList::start_drag(VSTGUI::CView *row, double y)
     invalid();
 }
 
-void EffectsList::drag()
+void DragList::drag()
 {
     double total = FIRST_TOP;
     for (auto &&row : m_rows)
@@ -171,18 +180,17 @@ void EffectsList::drag()
     auto top  = std::clamp(m_mouse_y + find_scroll_view(*this)->position() - m_grab_offset, FIRST_TOP, total - m_dragged->getHeight());
     auto size = m_dragged->getViewSize();
     size.moveTo(size.left, top);
-    m_dragged->setViewSize(size);
-    m_dragged->setMouseableArea(size);
+    place_view(m_dragged, size);
 
     // Stack the others without the dragged row. It goes after each one whose middle is above its top. This only depends on where the mouse is, so
     // rows of different heights can't make it jump back and forth.
-    auto        dragged = (EffectStep)(std::ranges::find(m_rows, m_dragged) - m_rows.begin());
-    EffectOrder others  = m_order;
-    auto        end     = std::ranges::remove(others, dragged).begin();
-    auto        place   = others.begin();
+    auto dragged = (std::size_t)(std::ranges::find(m_rows, m_dragged) - m_rows.begin());
+    auto others  = m_order;
+    auto end     = std::ranges::remove(others, dragged).begin();
+    auto place   = others.begin();
     for (auto other_top = FIRST_TOP; place != end; ++place)
     {
-        auto height = m_rows[(std::size_t)*place]->getHeight();
+        auto height = m_rows[*place]->getHeight();
         if (other_top + height / 2.0 >= top)
         {
             break;
@@ -193,11 +201,11 @@ void EffectsList::drag()
 
     std::move_backward(place, end, others.end());
     *place  = dragged;
-    m_order = others;
+    m_order = std::move(others);
     place_rows();
 }
 
-void EffectsList::stop_drag()
+void DragList::stop_drag()
 {
     m_timer.stop();
     m_dragged->setTransparency(true);
@@ -205,7 +213,7 @@ void EffectsList::stop_drag()
     place_rows();
 }
 
-void EffectsList::scroll(double seconds)
+void DragList::scroll(double seconds)
 {
     auto *view     = find_scroll_view(*this);
     auto  distance = m_mouse_y < SCROLL_EDGE                     ? m_mouse_y - SCROLL_EDGE
@@ -218,23 +226,17 @@ void EffectsList::scroll(double seconds)
     }
 }
 
-void EffectsList::place_rows()
+void DragList::place_rows()
 {
     auto top = FIRST_TOP;
     for (std::size_t i{}; i < m_order.size(); ++i)
     {
-        auto *row = m_rows[(std::size_t)m_order[i]];
-        if (row == nullptr)
-        {
-            return;
-        }
-
+        auto *row = m_rows[m_order[i]];
         if (row != m_dragged)
         {
             auto size = row->getViewSize();
             size.moveTo(size.left, top);
-            row->setViewSize(size);
-            row->setMouseableArea(size);
+            place_view(row, size);
         }
 
         // Tab goes through the views in this order.

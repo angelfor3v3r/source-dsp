@@ -102,14 +102,21 @@ public:
 private:
     std::int32_t to_host_samples(std::size_t frame_count) const noexcept;
 
-    void                push(ConstChannelPointers input, std::size_t frame_count);
-    void                restart_random();
-    void                run_block();
-    void                run_effects();
-    void                run_step(EffectStep step);
-    void                process_preset();
-    std::int32_t        engine_preset() const;
-    void                write_preset();
+    void push(ConstChannelPointers input, std::size_t frame_count);
+    void restart_random();
+    void run_block();
+
+    // To change the order without a click, this fades to silence everywhere the sound is about to take another path, and back in on the next block.
+    // The effects keep running the whole time, so echoes and reverb don't get cut off.
+    void run_effects();
+
+    void         run_step(EffectStep step);
+    void         process_preset();
+    std::int32_t engine_preset() const;
+
+    // Slots copy their preset when they start, so this doesn't change one that's playing.
+    void write_preset();
+
     const PresetValues &preset_values() const;
     float               room_level() const;
 

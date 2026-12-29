@@ -354,9 +354,9 @@ tresult PLUGIN_API ClapPlugin::endEdit(Vst::ParamID parameter)
     return kResultOk;
 }
 
-// Hosts only ask for the latency when they activate the plugin.
 tresult PLUGIN_API ClapPlugin::restartComponent(int32 flags)
 {
+    // Hosts only ask for the latency when they activate the plugin.
     if ((flags & Vst::kLatencyChanged) != 0 && m_is_active)
     {
         m_host.request_restart(&m_host);
@@ -470,9 +470,9 @@ void ClapPlugin::deactivate()
     m_is_active = false;
 }
 
-// The processor cuts off its echoes and reverb when this turns off.
 void ClapPlugin::reset()
 {
+    // The processor cuts off its echoes and reverb when this turns off.
     m_processor->setProcessing(false);
     m_processor->setProcessing(true);
 }
@@ -595,9 +595,9 @@ bool ClapPlugin::text_to_value(Vst::ParamID parameter, const char *text, double 
     return true;
 }
 
-// These are the same bytes that the VST3 saves.
 bool ClapPlugin::save(const clap_ostream_t &stream) const
 {
+    // These are the same bytes that the VST3 saves.
     auto state = owned(new MemoryStream{});
     if (m_processor->getState(state) != kResultOk)
     {

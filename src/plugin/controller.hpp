@@ -46,7 +46,7 @@ namespace source_dsp
 
 class Catalog;
 class DisplayView;
-class EffectsList;
+class DragList;
 class GamesPage;
 class PresetList;
 enum class VoiceCodec : std::uint8_t;
@@ -154,11 +154,16 @@ private:
     void        edit_normalized(Steinberg::Vst::ParamID parameter, double value);
     void        edit_order(const EffectOrder &order);
     std::size_t preset_slot();
-    void        fill_preset_menu();
-    void        step_preset(std::int32_t direction);
-    void        edit_preset(const PresetChange &change);
-    void        send_preset(const PresetChange &change);
-    void        send_switch(const char *message_id, bool is_on);
+
+    // Sorts by game and name. Only the menu is sorted, since hosts store the slots.
+    void fill_preset_menu();
+
+    // Goes through the menu in its own order, skips the headings and wraps around.
+    void step_preset(std::int32_t direction);
+
+    void edit_preset(const PresetChange &change);
+    void send_preset(const PresetChange &change);
+    void send_switch(const char *message_id, bool is_on);
 
     // Plays and shows the preset without the changes, until something else changes.
     void set_comparing(bool is_comparing);
@@ -170,6 +175,8 @@ private:
     void end_step();
     void undo();
     void redo();
+
+    // The host sees this as a normal edit, so its own undo and automation stay right.
     void apply_step(const HistoryStep &step, double HistoryStep::Parameter::*value, PresetValues HistoryStep::Preset::*values);
 
     // Puts a `*` after the name of a changed preset.
@@ -182,7 +189,10 @@ private:
 
     void update_views();
     void update_status();
+
+    // Hosts open the editor after the plugin has loaded, so the countdown starts once it's open.
     void show_load_time();
+
     void report_voice();
 
     // Shows or hides the display, and makes the window fit.
@@ -235,7 +245,7 @@ private:
     VSTGUI::COptionMenu *m_size_menu{};
     VSTGUI::COptionMenu *m_display_menu{};
     DisplayView         *m_display_view{};
-    EffectsList         *m_effects_list{};
+    DragList            *m_effects_list{};
     PresetList          *m_preset_list{};
     GamesPage           *m_games_page{};
 

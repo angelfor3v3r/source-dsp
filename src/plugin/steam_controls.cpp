@@ -345,10 +345,11 @@ public:
         auto center = getViewSize().getCenter();
         auto line   = line_width(context);
         auto area   = snap(context, {center.x - WIDTH / 2.0, center.y - GAP, center.x + WIDTH / 2.0, center.y + GAP + line});
+        auto color  = !m_is_enabled ? m_theme.disabled_text : m_is_hovered ? m_theme.bright_text : m_theme.dim_text;
         for (std::int32_t i{}; i < 3; ++i)
         {
             auto top = area.top + i * GAP;
-            fill(context, {area.left, top, area.right, top + line}, m_is_hovered ? m_theme.bright_text : m_theme.dim_text);
+            fill(context, {area.left, top, area.right, top + line}, color);
         }
 
         setDirty(false);
@@ -356,7 +357,10 @@ public:
 
     VSTGUI::CMouseEventResult onMouseEntered(VSTGUI::CPoint &where, const VSTGUI::CButtonState &buttons) override
     {
-        getFrame()->setCursor(VSTGUI::kCursorVSize);
+        if (m_is_enabled)
+        {
+            getFrame()->setCursor(VSTGUI::kCursorVSize);
+        }
 
         return SteamView::onMouseEntered(where, buttons);
     }
@@ -795,9 +799,15 @@ constexpr auto ARROW_STEP = 28.0;
 
 } // namespace
 
-// With its line spacing, Tahoma is 16 pixels tall at this size.
+void place_view(VSTGUI::CView *view, const VSTGUI::CRect &size)
+{
+    view->setViewSize(size);
+    view->setMouseableArea(size);
+}
+
 VSTGUI::SharedPointer<VSTGUI::CFontDesc> create_text_font()
 {
+    // With its line spacing, Tahoma is 16 pixels tall at this size.
     return VSTGUI::makeOwned<VSTGUI::CFontDesc>("Tahoma", 13.0);
 }
 
@@ -893,7 +903,6 @@ VSTGUI::CRect SteamScrollBar::track() const
     return {area.left, area.top + WIDTH, area.right - 1.0, area.bottom - WIDTH};
 }
 
-// As tall as the part of the content that's visible.
 VSTGUI::CRect SteamScrollBar::handle() const
 {
     auto area   = track();

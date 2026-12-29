@@ -39,7 +39,9 @@ constexpr std::int32_t NO_SLOT                = -1;
 constexpr std::size_t  STUB_VTABLE_SIZE       = 256;
 constexpr std::size_t  READ_FILE_VTABLE_INDEX = 14;
 
-// The kind of preset that runs its effects one after another.
+// The kinds of presets that run their effects one after another. The engine loads those with a single effect as the first kind, which never plays a
+// second one.
+constexpr std::int32_t SIMPLE_PRESET = 0;
 constexpr std::int32_t LINEAR_PRESET = 1;
 
 // Which of an oscillator's values is its volume.
@@ -402,6 +404,54 @@ std::expected<void, std::string> Engine::initialize(const std::filesystem::path 
     return {};
 }
 
+AddableEffect *EnginePreset::find_addition(ProcessorType type) const noexcept
+{
+    if (additions == nullptr)
+    {
+        return nullptr;
+    }
+
+    auto found = std::ranges::find(*additions, type, &AddableEffect::type);
+
+    return found != additions->end() ? &*found : nullptr;
+}
+
+bool EnginePreset::can_add(ProcessorType type) const noexcept
+{
+    bool has_room = std::ranges::contains(std::span{types}.first(limit), ProcessorType::None);
+
+    return has_room && find_addition(type) != nullptr && !(is_one_of_each && std::ranges::contains(types, type));
+}
+
+std::optional<std::size_t> EnginePreset::add(ProcessorType type) noexcept
+{
+    if (!can_add(type))
+    {
+        return {};
+    }
+
+    auto place               = (std::size_t)(std::ranges::find(types, ProcessorType::None) - types.begin());
+    types[place]             = type;
+    values.added[place]      = type;
+    values.processors[place] = find_addition(type)->values;
+
+    return place;
+}
+
+EnginePreset EnginePreset::with(const PresetValues &changed) const noexcept
+{
+    EnginePreset result{.types = types, .values = changed};
+    for (std::size_t i{}; i < types.size(); ++i)
+    {
+        if (types[i] == ProcessorType::None)
+        {
+            result.types[i] = changed.added[i];
+        }
+    }
+
+    return result;
+}
+
 bool EnginePreset::is_empty() const noexcept
 {
     for (std::size_t i{}; i < types.size(); ++i)
@@ -424,6 +474,11 @@ EnginePreset Engine::read_preset(std::int32_t preset) const noexcept
 {
     auto        &entry = m_preset_table[preset];
     EnginePreset result{};
+
+    // The engine expects a fixed number of effects in presets with branches.
+    result.can_reorder = entry.type == SIMPLE_PRESET || entry.type == LINEAR_PRESET;
+    result.limit       = result.can_reorder ? PresetEntry::PROCESSOR_COUNT : (std::size_t)entry.processor_count;
+
     for (std::size_t i{}; i < (std::size_t)entry.processor_count; ++i)
     {
         result.types[i]             = (ProcessorType)entry.processors[i].type;
@@ -436,18 +491,36 @@ EnginePreset Engine::read_preset(std::int32_t preset) const noexcept
 void Engine::write_preset(std::int32_t preset, const EnginePreset &effects) noexcept
 {
     auto &entry = m_preset_table[preset];
+    auto &order = effects.values.order;
+    if (entry.type == SIMPLE_PRESET || entry.type == LINEAR_PRESET)
+    {
+        // Both kinds sound the same with a single effect.
+        entry.type = LINEAR_PRESET;
+
+        // Added effects make it longer. The engine needs at least one.
+        entry.processor_count = 1;
+        for (std::size_t i{}; i < PresetEntry::PROCESSOR_COUNT; ++i)
+        {
+            if (effects.types[order[i]] != ProcessorType::None)
+            {
+                entry.processor_count = (std::int32_t)i + 1;
+            }
+        }
+    }
+
     for (std::size_t i{}; i < (std::size_t)entry.processor_count; ++i)
     {
+        auto  place      = order[i];
         auto &processor  = entry.processors[i];
-        processor.type   = (std::int32_t)effects.types[i];
-        processor.params = effects.values.processors[i];
-        if (!effects.values.is_off[i])
+        processor.type   = (std::int32_t)effects.types[place];
+        processor.params = effects.values.processors[place];
+        if (!effects.values.is_off[place])
         {
             continue;
         }
 
         // The ear ringing presets have one branch for the sound and one for the ringing. Letting the sound through both would make it louder.
-        if (entry.type != LINEAR_PRESET && effects.types[i] == ProcessorType::Oscillator)
+        if (entry.type != LINEAR_PRESET && effects.types[place] == ProcessorType::Oscillator)
         {
             processor.params[OSCILLATOR_VOLUME] = 0.0f;
         }

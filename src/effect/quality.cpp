@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <numeric>
 #include <span>
 
 namespace source_dsp
@@ -22,6 +23,21 @@ auto make_gains(const QualitySettings &settings) noexcept
     gains[(std::size_t)(settings.is_on ? settings.rate : SoundRate::Khz44)] = 1.0f;
 
     return gains;
+}
+
+auto mono_amount(const QualitySettings &settings) noexcept
+{
+    return settings.is_on && settings.is_mono ? 1.0f : 0.0f;
+}
+
+// Fades from one amount to the other.
+void mix_to_mono(Block &block, float from, float to) noexcept
+{
+    for (std::size_t i{}; i < BLOCK_FRAMES; ++i)
+    {
+        auto middle = std::midpoint(block[i].left, block[i].right);
+        block[i]    = blend(block[i], {.left = middle, .right = middle}, std::lerp(from, to, block_progress(i)));
+    }
 }
 
 void reduce_bits(std::span<StereoSample> frames, std::int32_t bits) noexcept
@@ -39,13 +55,22 @@ void reduce_bits(std::span<StereoSample> frames, std::int32_t bits) noexcept
 
 } // namespace
 
-Quality::Quality(Engine &engine, const QualitySettings &settings) noexcept : m_engine{engine}, m_gains{make_gains(settings)}
+Quality::Quality(Engine &engine, const QualitySettings &settings) noexcept :
+    m_engine{engine}, m_gains{make_gains(settings)}, m_mono{mono_amount(settings)}
 {
     m_state.is_filled = true;
 }
 
 void Quality::process(Block &block, const QualitySettings &settings)
 {
+    auto mono = mono_amount(settings);
+    if (m_mono != 0.0f || mono != 0.0f)
+    {
+        mix_to_mono(block, m_mono, mono);
+    }
+
+    m_mono = mono;
+
     auto         targets = make_gains(settings);
     std::int32_t bits    = settings.is_on ? settings.bits : 16;
     if (m_gains == targets && targets[(std::size_t)SoundRate::Khz44] == 1.0f)

@@ -6,6 +6,7 @@
 #include "effect/low_rates.hpp"
 #include "effect/preset_values.hpp"
 #include "effect/presets.hpp"
+#include "effect/room_chain.hpp"
 #include "engine/engine.hpp"
 #include "engine/room_code.hpp"
 #include "engine/room_process.hpp"
@@ -300,6 +301,45 @@ TEST_F(RoomTest, KeepsPlayingWhenAHelperCrashes)
     EXPECT_NEAR(play(0.25f), 0.25f, 0.02f);
 }
 
+TEST_F(RoomTest, AddsEffectsThatARoomDoesNotUse)
+{
+    PresetChecker checker{};
+    auto          sound = make_noise(BLOCK_FRAMES * 40);
+    for (auto &&slot : m_slots)
+    {
+        SCOPED_TRACE(m_catalog->label(slot));
+
+        auto &preset = (*m_catalog)[slot];
+        auto  play   = [&](const PresetValues &values)
+        {
+            auto process = m_catalog->rooms()->start();
+            auto played  = sound;
+            EXPECT_TRUE(process && try_room(*process.value(), to_room_values(preset.effects.with(values)), played));
+
+            return played;
+        };
+        auto original = play(preset.effects.values);
+        for (auto &&addition : *preset.effects.additions)
+        {
+            SCOPED_TRACE(effect_name(addition.type));
+
+            auto changed = preset.effects;
+            if (!changed.add(addition.type))
+            {
+                // A room can only have one of each.
+                EXPECT_TRUE(std::ranges::contains(preset.effects.types, addition.type));
+
+                continue;
+            }
+
+            auto &values = changed.values;
+            EXPECT_EQ(clean_values(preset.effects, values), values);
+            EXPECT_TRUE(checker.works(*m_catalog, slot, values));
+            EXPECT_FALSE(std::ranges::equal(play(values), original, {}, &StereoSample::left, &StereoSample::left));
+        }
+    }
+}
+
 TEST_F(RoomTest, SurvivesTheHighestAndLowestValues)
 {
     PresetChecker checker{};
@@ -307,7 +347,14 @@ TEST_F(RoomTest, SurvivesTheHighestAndLowestValues)
     {
         SCOPED_TRACE(m_catalog->label(slot));
 
-        auto &effects = (*m_catalog)[slot].effects;
+        // With every effect, even the ones that the room doesn't use.
+        auto &preset  = (*m_catalog)[slot].effects;
+        auto  effects = preset;
+        for (auto &&addition : *preset.additions)
+        {
+            effects.add(addition.type);
+        }
+
         for (auto &&is_highest : {false, true})
         {
             auto values = effects.values;
@@ -319,7 +366,7 @@ TEST_F(RoomTest, SurvivesTheHighestAndLowestValues)
                 }
             }
 
-            EXPECT_EQ(clean_values(effects, values), values);
+            EXPECT_EQ(clean_values(preset, values), values);
             EXPECT_TRUE(checker.works(*m_catalog, slot, values));
         }
     }
