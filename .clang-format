@@ -161,12 +161,10 @@ FixNamespaceComments: true
 #  - KJ_IF_MAYBE
 IncludeBlocks: Regroup
 IncludeCategories:
-  - Regex: '^["<](\.\./)?third_party/'
-    Priority: 2
-  - Regex: '^<nanoprintf\.h>'
-    Priority: 2
-  - Regex: '^[<"]utl/|^"'
+  - Regex: '^"'
     Priority: 1
+  - Regex: '^<(CDSP.*|simdutf|vdf_parser)\.h(pp)?>'
+    Priority: 2
   - Regex: '^<(sys|linux|asm|arpa|net|netinet|bits)/'
     Priority: 3
   - Regex: '^<[^>]+/'

@@ -75,7 +75,7 @@ std::size_t find_replay_blocks(PresetChain &chain, const EnginePreset &effects)
         if (block_count < BURST_BLOCKS)
         {
             constexpr std::int32_t LOUD = 29000;
-            std::ranges::generate(block, [&] { return StereoSample{.left = random.next(-LOUD, LOUD), .right = random.next(-LOUD, LOUD)}; });
+            std::ranges::generate(block, [&] { return make_noise_frame(random, LOUD); });
         }
 
         chain.process(block);
@@ -242,7 +242,8 @@ void ChainBuilder::replay_input()
         return;
     }
 
-    while (!m_history.is_done(m_replay))
+    // Closing the plugin would wait for all of this otherwise.
+    while (!m_is_closing.load() && !m_history.is_done(m_replay))
     {
         auto block = m_history.take(m_replay);
         m_chain->process(block);

@@ -40,6 +40,7 @@
 #include <optional>
 #include <random>
 #include <ratio>
+#include <set>
 #include <span>
 #include <string_view>
 #include <utility>
@@ -83,6 +84,7 @@ Processor::Processor() :
     }
 {
     setControllerClass(CONTROLLER_UID);
+    set_values(default_values());
 }
 
 tresult PLUGIN_API Processor::initialize(FUnknown *context)
@@ -101,7 +103,7 @@ tresult PLUGIN_API Processor::initialize(FUnknown *context)
     auto                         &range = PARAMETER_RANGES[Parameter::Seed];
     std::random_device            device{};
     std::uniform_int_distribution seed{(std::int32_t)range.minimum, (std::int32_t)range.maximum};
-    m_values[Parameter::Seed] = to_normalized(Parameter::Seed, seed(device));
+    m_values[Parameter::Seed].store(to_normalized(Parameter::Seed, seed(device)));
 
     addAudioInput(STR16("Input"), Vst::SpeakerArr::kStereo);
     addAudioOutput(STR16("Output"), Vst::SpeakerArr::kStereo);
@@ -240,8 +242,11 @@ tresult PLUGIN_API Processor::process(Vst::ProcessData &data)
             Vst::ParamValue value{};
             if (queue->getPoint(queue->getPointCount() - 1, sample_offset, value) == kResultTrue && std::isfinite(value))
             {
-                m_values[queue->getParameterId()] = std::clamp(value, 0.0, 1.0);
-                m_is_preset_lost                  = m_is_preset_lost && preset_slot() == 0;
+                m_values[queue->getParameterId()].store(std::clamp(value, 0.0, 1.0));
+                if (preset_slot() != 0)
+                {
+                    m_is_preset_lost.store(false);
+                }
             }
         }
     }
@@ -355,21 +360,20 @@ tresult PLUGIN_API Processor::setState(IBStream *stream)
     }
 
     select_saved_preset(state.value(), *m_catalog);
-    m_values = state->values;
-    report_voice(m_values[Parameter::VoiceOn], m_values[Parameter::VoiceCodecType]);
-    m_is_preset_lost = state->preset && preset_slot() == 0;
-    if (m_is_preset_lost)
+    set_values(state->values);
+    report_voice(state->values[Parameter::VoiceOn], state->values[Parameter::VoiceCodecType]);
+
+    bool is_lost = state->preset && preset_slot() == 0;
+    if (is_lost)
     {
         m_lost_preset = std::move(state->preset.value());
     }
 
+    m_is_preset_lost.store(is_lost);
+
     // Changes from before this don't matter anymore, but they'd be using the same checker.
     m_change_checker.wait();
-
-    auto             edits = check_edits(state->edits);
-    std::scoped_lock lock{m_edits_mutex};
-    m_edits = std::move(edits);
-    m_rejected_slots.clear();
+    load_edits(state->edits);
 
     return kResultOk;
 }
@@ -381,24 +385,56 @@ tresult PLUGIN_API Processor::getState(IBStream *stream)
 
     auto &preset = (*m_catalog)[preset_slot()].identity;
 
-    return write_state(stream, {.values = m_values, .preset = m_is_preset_lost ? m_lost_preset : preset, .edits = m_edits}) ? kResultOk
-                                                                                                                            : kResultFalse;
+    return write_state(stream, {.values = values(), .preset = m_is_preset_lost.load() ? m_lost_preset : preset, .edits = m_edits}) ? kResultOk
+                                                                                                                                   : kResultFalse;
 }
 
-std::vector<PresetEdit> Processor::check_edits(const std::vector<PresetEdit> &edits)
+ParameterValues Processor::values() const noexcept
 {
-    auto checked = clean_edits(*m_catalog, edits);
+    ParameterValues values{};
+    std::ranges::transform(m_values, values.begin(), [](auto &&value) { return value.load(); });
+
+    return values;
+}
+
+void Processor::set_values(const ParameterValues &values) noexcept
+{
+    for (std::size_t i{}; i < values.size(); ++i)
+    {
+        m_values[i].store(values[i]);
+    }
+}
+
+void Processor::load_edits(const std::vector<PresetEdit> &edits)
+{
+    auto                  checked = clean_edits(*m_catalog, edits);
+    std::set<std::size_t> rejected{};
+    std::set<std::size_t> unchecked{};
     for (std::size_t slot = 1; slot < PRESET_SLOT_COUNT && !checked.empty(); ++slot)
     {
         auto &preset = (*m_catalog)[slot];
         auto *values = preset.is_available ? find_edit(checked, preset) : nullptr;
-        if (values != nullptr && !m_preset_checker.works(*m_catalog, slot, *values))
+        if (values == nullptr)
+        {
+            continue;
+        }
+
+        auto result = m_preset_checker.check(*m_catalog, slot, *values);
+        if (result == PresetCheck::Refused)
         {
             store_edit(checked, preset, preset.effects.values);
+            rejected.emplace(slot);
+        }
+        else if (result == PresetCheck::Unavailable)
+        {
+            unchecked.emplace(slot);
         }
     }
 
-    return checked;
+    std::scoped_lock lock{m_edits_mutex};
+    m_edits           = std::move(checked);
+    m_rejected_slots  = std::move(rejected);
+    m_unchecked_slots = std::move(unchecked);
 }
 
 void Processor::change_preset(const PresetChange &change)
@@ -410,6 +446,11 @@ void Processor::change_preset(const PresetChange &change)
     }
 
     m_change_checker.add({.slot = change.slot, .values = clean_values(preset.effects, change.values)});
+    start_check_timer();
+}
+
+void Processor::start_check_timer()
+{
     if (m_check_timer == nullptr)
     {
         m_check_timer = owned(Timer::create(&m_check_callback, CHECK_TIMER_MILLISECONDS));
@@ -418,13 +459,14 @@ void Processor::change_preset(const PresetChange &change)
 
 void Processor::check_change(const PresetChange &change)
 {
-    auto            &preset   = (*m_catalog)[change.slot];
-    bool             is_valid = change.values == preset.effects.values || m_preset_checker.works(*m_catalog, change.slot, change.values);
+    auto &preset   = (*m_catalog)[change.slot];
+    bool  is_valid = change.values == preset.effects.values || m_preset_checker.check(*m_catalog, change.slot, change.values) == PresetCheck::Works;
     std::scoped_lock lock{m_edits_mutex};
     if (is_valid)
     {
         store_edit(m_edits, preset, change.values);
         m_rejected_slots.erase(change.slot);
+        m_unchecked_slots.erase(change.slot);
     }
     else
     {
@@ -443,15 +485,22 @@ void Processor::report_rejected_changes()
     m_check_timer = nullptr;
     for (auto &&slot : std::exchange(m_rejected_slots, {}))
     {
-        auto message = owned(allocateMessage());
-        if (message != nullptr)
-        {
-            auto &preset = (*m_catalog)[slot];
-            auto *kept   = find_edit(m_edits, preset);
-            write_preset_message(message, {.slot = slot, .values = kept != nullptr ? *kept : preset.effects.values});
-            sendMessage(message);
-        }
+        send_kept_values(slot);
     }
+}
+
+void Processor::send_kept_values(std::size_t slot)
+{
+    auto message = owned(allocateMessage());
+    if (message == nullptr)
+    {
+        return;
+    }
+
+    auto &preset = (*m_catalog)[slot];
+    auto *kept   = find_edit(m_edits, preset);
+    write_preset_message(message, {.slot = slot, .values = kept != nullptr ? *kept : preset.effects.values});
+    sendMessage(message);
 }
 
 std::size_t Processor::preset_slot() const noexcept
@@ -465,8 +514,9 @@ void Processor::find_preset_values()
     std::unique_lock lock{m_edits_mutex, std::try_to_lock};
     if (lock.owns_lock())
     {
-        auto *values    = m_is_comparing.load() ? nullptr : find_edit(m_edits, (*m_catalog)[slot]);
-        m_preset_values = values != nullptr ? std::optional{*values} : std::nullopt;
+        bool  is_original = m_is_comparing.load() || m_unchecked_slots.contains(slot);
+        auto *values      = is_original ? nullptr : find_edit(m_edits, (*m_catalog)[slot]);
+        m_preset_values   = values != nullptr ? std::optional{*values} : std::nullopt;
     }
     else if (slot != m_preset_values_slot)
     {
@@ -597,7 +647,21 @@ tresult PLUGIN_API Processor::notify(Vst::IMessage *message)
         return result;
     }
 
-    if (auto change = read_preset_message(message))
+    if (name == PROJECT_MESSAGE)
+    {
+        // The checker's thread uses the same lists.
+        m_change_checker.wait();
+        report_rejected_changes();
+        for (auto &&slot : m_unchecked_slots)
+        {
+            send_kept_values(slot);
+        }
+
+        return kResultOk;
+    }
+
+    auto change = read_preset_message(message);
+    if (change)
     {
         change_preset(change.value());
 
@@ -691,6 +755,7 @@ double Processor::delay_milliseconds() const noexcept
 EffectSettings Processor::effect_settings() const
 {
     auto delay_mode = (DelayMode)std::lround(plain(Parameter::DelayType));
+    auto current    = values();
 
     return {
         .preset        = preset_slot(),
@@ -759,7 +824,7 @@ EffectSettings Processor::effect_settings() const
                 .packet_loss   = (float)(plain(Parameter::VoicePacketLoss) / 100.0),
             },
         .position = plain(Parameter::PositionRoom) >= 0.5 ? sound_position() : std::optional<SoundPosition>{},
-        .order    = effect_order(std::span{m_values}.subspan<Parameter::QualityPlace, EFFECT_STEP_COUNT>()),
+        .order    = effect_order(std::span{current}.subspan<Parameter::QualityPlace, EFFECT_STEP_COUNT>()),
         .seed     = (std::uint32_t)std::lround(plain(Parameter::Seed)),
     };
 }

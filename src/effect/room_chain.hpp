@@ -8,6 +8,7 @@
 
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -59,7 +60,10 @@ public:
 private:
     std::shared_ptr<RoomLibrary> m_library{};
     std::array<RoomSlot, 2>      m_slots{};
-    std::size_t                  m_start_count{};
+
+    // How many helpers started without a quiet minute in between, and when the last one did.
+    std::size_t                           m_start_count{};
+    std::chrono::steady_clock::time_point m_last_start{};
 };
 
 } // namespace source_dsp

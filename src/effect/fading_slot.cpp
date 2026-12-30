@@ -51,6 +51,15 @@ void FadingSlot::start(std::int32_t preset, std::optional<SlotLevels> levels, co
         return;
     }
 
+    if (preset == 0)
+    {
+        // It only lets the sound through, so there's nothing to replay.
+        m_replay.reset();
+        m_is_fresh = false;
+
+        return;
+    }
+
     m_replay   = m_history.replay(m_replay_blocks);
     m_is_fresh = m_history.is_done(m_replay.value());
 
@@ -58,22 +67,16 @@ void FadingSlot::start(std::int32_t preset, std::optional<SlotLevels> levels, co
     m_replayed_blocks = m_history.remaining(m_replay.value()) > REPLAY_SPEED ? REPLAY_SPEED : 0;
 }
 
-void FadingSlot::reset(std::int32_t preset, std::optional<SlotLevels> levels)
+void FadingSlot::reset(std::int32_t preset, std::optional<SlotLevels> levels, bool fades_in)
 {
     release_previous();
     m_engine.release(m_slot);
     m_slot     = m_engine.allocate(preset);
     m_levels   = levels;
     m_preset   = preset;
-    m_is_fresh = true;
+    m_is_fresh = fades_in;
     m_replay.reset();
     m_history.clear();
-}
-
-void FadingSlot::restart()
-{
-    clear();
-    m_is_fresh = false;
 }
 
 void FadingSlot::replay(std::size_t frame_count)

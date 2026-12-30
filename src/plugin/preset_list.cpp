@@ -8,6 +8,7 @@
 #include "smooth_scroll_view.hpp"
 #include "steam_controls.hpp"
 #include "theme.hpp"
+#include "utility.hpp"
 
 #include <vstgui/lib/cframe.h>
 #include <vstgui/lib/controls/cbuttons.h>
@@ -20,7 +21,6 @@
 #include <vstgui/lib/crect.h>
 #include <vstgui/lib/cview.h>
 #include <vstgui/lib/cviewcontainer.h>
-#include <vstgui/lib/cvstguitimer.h>
 #include <vstgui/lib/vstguibase.h>
 #include <vstgui/lib/vstguifwd.h>
 
@@ -143,10 +143,10 @@ void PresetList::set_values(const PresetValues &values)
         return;
     }
 
-    m_rows_timer = VSTGUI::makeOwned<VSTGUI::CVSTGUITimer>(
-        [this](VSTGUI::CVSTGUITimer *timer)
+    m_rows_timer = run_later(
+        1,
+        [this]
         {
-            timer->stop();
             close_text_box();
             finish_edit();
 
@@ -161,8 +161,7 @@ void PresetList::set_values(const PresetValues &values)
             bool is_at_end = last != places.end() && old_types[*last] == ProcessorType::None;
             fit_scroll_view(is_at_end ? getHeight() : position);
             show_values();
-        },
-        1
+        }
     );
 }
 
@@ -324,6 +323,10 @@ void PresetList::open_add_menu()
             values.added[place.value()]      = effects.types[place.value()];
             values.processors[place.value()] = effects.values.processors[place.value()];
             values.is_off[place.value()]     = false;
+
+            // Its place could be between two others, but new effects always run last.
+            auto position = std::ranges::find(values.order, place.value());
+            std::rotate(position, position + 1, values.order.end());
             change_values(values);
         }
     );
@@ -341,9 +344,9 @@ void PresetList::add_rows()
     removeAll();
 
     m_original = m_preset;
-    for (auto &&type : m_values.added)
+    for (std::size_t i{}; i < m_values.added.size(); ++i)
     {
-        m_original.add(type);
+        m_original.add(m_values.added[i], i);
     }
 
     m_list = new DragList{m_theme, [this](const DragList::Order &rows) { change_order(rows); }};
@@ -486,11 +489,10 @@ void PresetList::add_knob(VSTGUI::CViewContainer &section, std::size_t effect, c
     row.text_box->setStringToValueFunction(
         [](VSTGUI::UTF8StringPtr text, float &value, VSTGUI::CTextEdit *)
         {
-            char *end{};
-            auto  typed = std::strtof(text, &end);
-            if (end != text && std::isfinite(typed))
+            auto typed = parse_number(text);
+            if (typed && std::isfinite((float)typed.value()))
             {
-                value = typed;
+                value = (float)typed.value();
             }
 
             return true;
@@ -584,7 +586,8 @@ void PresetList::show_values()
 
 void PresetList::fit_scroll_view(double position)
 {
-    if (auto *view = find_scroll_view(*this))
+    auto *view = find_scroll_view(*this);
+    if (view != nullptr)
     {
         view->set_content_height(getHeight(), position);
     }

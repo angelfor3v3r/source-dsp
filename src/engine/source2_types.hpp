@@ -28,6 +28,7 @@ struct CUtlString
 
 using CUtlBuffer_ConstructorFn = void (*)(CUtlBuffer *buffer, const void *data, std::int32_t size, std::int32_t flags);
 using LoadKV3Fn = bool (*)(KeyValues3 *values, CUtlString *error, CUtlBuffer *buffer, const KV3ID_t &format, const char *name, std::uint32_t flags);
+using LoadKV3FromJSONFn  = bool  (*)(KeyValues3 *values, CUtlString *error, const char *text, const char *name, std::uint32_t flags);
 using SaveKV3AsJSONFn    = bool    (*)(const KeyValues3 *values, CUtlString *error, CUtlString *text);
 using CUtlString_PurgeFn = void (*)(CUtlString *text);
 
@@ -45,13 +46,13 @@ static_assert(sizeof(SchemaField) == 32);
 // The start of what it says about a class.
 struct SchemaClass
 {
-    std::uint8_t       m_pad_00[8]{}; // 0
-    const char        *name{};
-    std::uint8_t       m_pad_01[16]{}; // 16
-    std::int32_t       size{};
-    std::uint16_t      field_count{};
-    std::uint8_t       m_pad_02[10]{}; // 38
-    const SchemaField *fields{};
+    std::uint8_t  m_pad_00[8]{}; // 0
+    const char   *name{};
+    std::uint8_t  m_pad_01[16]{}; // 16
+    std::int32_t  size{};
+    std::uint16_t field_count{};
+    std::uint8_t  m_pad_02[10]{}; // 38
+    SchemaField  *fields{};
 };
 
 static_assert(offsetof(SchemaClass, size) == 32 && offsetof(SchemaClass, fields) == 48);

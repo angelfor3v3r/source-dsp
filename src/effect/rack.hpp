@@ -28,7 +28,7 @@ struct RackSettings
 
     bool  has_reverb{};
     float reverb_size = 100.0f; // The longest delay in milliseconds.
-    float reverb_decay{};
+    float reverb_decay{};       // Up to 0.99.
     float reverb_tone = 6000.0f;
     float reverb_mix{};
 
@@ -84,7 +84,6 @@ private:
     static DryLevels measure_dry_levels(Engine &engine);
 
     void process_gate(Block &block, const RackSettings &settings);
-    void process_distortion(Block &block, const RackSettings &settings);
     void process_filter(Block &block, const RackSettings &settings);
     void process_reverb(Block &block, const RackSettings &settings);
 

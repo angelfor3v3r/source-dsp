@@ -73,9 +73,12 @@ T to_decibels(T linear) noexcept
 template <class T>
 concept Text = requires(const T &text) { std::basic_string_view{text}; };
 
-// The size of a character says how the text is encoded: UTF-8, UTF-16 or UTF-32. A `wchar_t` is UTF-16 on Windows and UTF-32 on Linux.
+// The size of a character says whether the text is UTF-8, UTF-16 or UTF-32. A `wchar_t` is UTF-16 on Windows and UTF-32 on Linux.
 template <class T>
 using Encoding = std::conditional_t<sizeof(T) == sizeof(char), char, std::conditional_t<sizeof(T) == sizeof(char16_t), char16_t, char32_t>>;
+
+// Returns the number that a text starts with, or nothing if it doesn't start with one.
+std::optional<double> parse_number(const std::string &text) noexcept;
 
 // `convert_text` uses these, so call that instead. They return how many characters they wrote.
 std::size_t convert_characters(std::string_view text, char16_t *output) noexcept;

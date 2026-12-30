@@ -38,6 +38,10 @@ public:
     // Starts from silence with `settings`, without a fade. This allocates, so never call it on an audio thread.
     Voice(Engine &engine, std::shared_ptr<VoiceCodecs> codecs, const VoiceSettings &settings);
 
+    // The codecs point back into this.
+    Voice(const Voice &)             = delete;
+    Voice &operator= (const Voice &) = delete;
+
     // How late the sound is in 44.1 kHz samples. A codec has to collect a whole packet before it can send it.
     static std::size_t delay_frames(const VoiceSettings &settings) noexcept;
 

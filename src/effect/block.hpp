@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/engine.hpp"
+#include "utility.hpp"
 
 #include <array>
 #include <cmath>
@@ -32,6 +33,12 @@ inline StereoSample blend(StereoSample from, StereoSample to, float amount) noex
         .left  = (std::int32_t)std::lerp((float)from.left, (float)to.left, amount),
         .right = (std::int32_t)std::lerp((float)from.right, (float)to.right, amount),
     };
+}
+
+// One frame of noise, up to `level`.
+inline StereoSample make_noise_frame(Random &random, std::int32_t level)
+{
+    return {.left = random.next(-level, level), .right = random.next(-level, level)};
 }
 
 inline void fade_in(Block &block) noexcept

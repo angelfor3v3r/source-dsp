@@ -16,8 +16,9 @@
 #include "utility.hpp"
 #include "voice.hpp"
 
-#include <array>
 #include <CDSPResampler.h>
+
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <expected>

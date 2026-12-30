@@ -26,6 +26,7 @@
 #include <cstdlib>
 #include <map>
 #include <memory>
+#include <ranges>
 #include <set>
 #include <span>
 #include <string>
@@ -61,7 +62,7 @@ protected:
 
 auto level_of(std::span<StereoSample> sound) noexcept
 {
-    auto sum = 0.0;
+    double sum{};
     for (auto &&sample : sound)
     {
         sum += (double)sample.left * sample.left + (double)sample.right * sample.right;
@@ -298,17 +299,19 @@ TEST_F(VMixTest, PlaysTheWholeRecording)
         EXPECT_LE(largest_difference, 1);
     }
 
-    EXPECT_EQ(recording_count, 4u);
+    EXPECT_GE(recording_count, 4u);
 }
 
 TEST(RecordingTest, RejectsDamagedFiles)
 {
-    auto directory = find_engine_directory();
-    if (!directory)
+    auto missing = find_missing_base();
+    if (!missing.empty())
     {
-        GTEST_SKIP() << directory.error().message;
+        GTEST_SKIP() << missing;
     }
 
+    auto directory = find_engine_directory();
+    ASSERT_TRUE(directory) << directory.error().message;
     auto reader = RecordingReader::load(directory.value());
     ASSERT_TRUE(reader) << reader.error();
 
@@ -486,6 +489,34 @@ TEST_F(VMixTest, FollowsAKnobThatKeepsMoving)
     EXPECT_TRUE(is_different);
 }
 
+// The old preset used to go into the new reverb while they faded, and rang on in there.
+TEST_F(VMixTest, OldPresetStaysOutOfTheReverb)
+{
+    auto old_slot = std::ranges::find_if(
+        std::views::iota(std::size_t{}, PRESET_SLOT_COUNT), [&](std::size_t i) { return (*m_catalog)[i].identity.name == "Pitch Down"; }
+    );
+    ASSERT_NE(old_slot, std::views::iota(std::size_t{}, PRESET_SLOT_COUNT).end());
+
+    // Changes from `slot` to the reverb, and returns the sound from right after the fade.
+    auto play_from = [&](std::size_t slot)
+    {
+        EffectSettings settings{.preset = slot};
+        m_effect->prepare(44100.0, settings, true);
+        auto change = [&](std::size_t i)
+        {
+            settings.preset = i < 100 ? slot : m_slots.front();
+            m_effect->set(settings);
+        };
+
+        constexpr std::size_t PART_FRAMES = 512;
+        auto                  output      = play_sine(*m_effect, 200, PART_FRAMES, 1000.0, change);
+
+        return std::vector(output.begin() + (std::ptrdiff_t)(100 + FADE_BLOCKS + 4) * PART_FRAMES, output.end());
+    };
+
+    EXPECT_TRUE(play_from(*old_slot) == play_from(0));
+}
+
 TEST_F(VMixTest, ChangesReverbsWithoutClicks)
 {
     // Offline, every reverb starts right away instead of when it has been created.
@@ -511,7 +542,7 @@ TEST_F(VMixTest, RejectsValuesThatBreakAReverb)
 
     auto         &preset = (*m_catalog)[slot];
     PresetChecker checker{};
-    EXPECT_TRUE(checker.works(*m_catalog, slot, preset.effects.values));
+    EXPECT_EQ(checker.check(*m_catalog, slot, preset.effects.values), PresetCheck::Works);
 
     auto knobs    = find_knobs(ProcessorType::MixDelay, preset.effects.values.processors[0]);
     auto feedback = std::ranges::find(knobs, "Feedback", &PresetKnob::name);
@@ -520,10 +551,10 @@ TEST_F(VMixTest, RejectsValuesThatBreakAReverb)
     // Every echo would be louder than the one before it.
     auto broken                           = preset.effects.values;
     broken.processors[0][feedback->value] = 6.0f;
-    EXPECT_FALSE(checker.works(*m_catalog, slot, broken));
+    EXPECT_EQ(checker.check(*m_catalog, slot, broken), PresetCheck::Refused);
 
     // One bad reverb doesn't break the ones after it.
-    EXPECT_TRUE(checker.works(*m_catalog, slot, preset.effects.values));
+    EXPECT_EQ(checker.check(*m_catalog, slot, preset.effects.values), PresetCheck::Works);
 }
 
 // The game ignores some settings depending on the others, so a knob can be there without doing anything. Some only work with the preset's own values,

@@ -1,4 +1,4 @@
-// These run the real engine, so they skip without Team Fortress 2.
+// These run the real engine, so they skip if neither Team Fortress 2 nor the Source SDK is installed.
 
 #include "effect/catalog.hpp"
 #include "effect/effect.hpp"
@@ -6,9 +6,11 @@
 #include "effect/preset_values.hpp"
 #include "effect/presets.hpp"
 #include "engine/engine.hpp"
+#include "engine/steam.hpp"
 #include "helpers.hpp"
 #include "plugin/parameters.hpp"
 #include "plugin/processor.hpp"
+#include "utility.hpp"
 
 #include <base/source/fstreamer.h>
 #include <gtest/gtest.h>
@@ -29,6 +31,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstddef>
+#include <filesystem>
 #include <functional>
 #include <limits>
 #include <memory>
@@ -86,9 +89,9 @@ auto make_sine() noexcept
 class Player
 {
 public:
-    explicit Player(const ParameterValues &values, double sample_rate = 48000.0, int32 mode = Vst::kRealtime)
+    explicit Player(const ParameterValues &values, double sample_rate = 48000.0, int32 mode = Vst::kRealtime, FUnknown *host = nullptr)
     {
-        EXPECT_EQ(m_processor->initialize(nullptr), kResultOk);
+        EXPECT_EQ(m_processor->initialize(host), kResultOk);
         load(*m_processor, {.values = values, .preset = {}});
 
         Vst::ProcessSetup setup{.processMode = mode, .symbolicSampleSize = Vst::kSample32, .maxSamplesPerBlock = 1024, .sampleRate = sample_rate};
@@ -156,10 +159,14 @@ class ProcessorTest : public testing::Test
 protected:
     void SetUp() override
     {
-        if (!Effect::load())
+        auto missing = find_missing_base();
+        if (!missing.empty())
         {
-            GTEST_SKIP() << "Neither Team Fortress 2 nor the Source SDK is installed.";
+            GTEST_SKIP() << missing;
         }
+
+        auto effect = Effect::load();
+        ASSERT_TRUE(effect) << effect.error();
     }
 };
 
@@ -626,7 +633,7 @@ TEST(ParametersTest, OnlyAddsEffectsThatFit)
         values.processors[place] = (*additions)[addition].values;
     };
 
-    // Removing the first one leaves a gap, so the next one moves up and keeps its values.
+    // Removing the first one leaves a gap. The next one moves up and keeps its values.
     auto gap = preset.values;
     add(gap, 2, 1);
     gap.is_off[2] = true;
@@ -634,6 +641,11 @@ TEST(ParametersTest, OnlyAddsEffectsThatFit)
     add(moved, 1, 1);
     moved.is_off[1] = true;
     EXPECT_EQ(clean_values(preset, gap), moved);
+
+    // If they can be in any order, the others stay where they are.
+    preset.can_reorder = true;
+    EXPECT_EQ(clean_values(preset, gap), gap);
+    preset.can_reorder = false;
 
     // The third one is over the limit.
     auto full = preset.values;
@@ -682,9 +694,9 @@ TEST(ParametersTest, KeepsTheOrderOfEffects)
     // Places without an effect go back.
     EXPECT_EQ(clean({5, 0, 3, 1, 2, 4}), DEFAULT_PROCESSOR_ORDER);
 
-    // Without the first added one, the second one moves up and still runs first.
+    // Without the first added one, the second one still runs first.
     EXPECT_EQ(clean({3, 1, 2, 0, 4, 5}, {2, 3}), (ProcessorOrder{3, 1, 2, 0, 4, 5}));
-    EXPECT_EQ(clean({3, 1, 2, 0, 4, 5}, {3}), (ProcessorOrder{2, 1, 0, 3, 4, 5}));
+    EXPECT_EQ(clean({3, 1, 2, 0, 4, 5}, {3}), (ProcessorOrder{3, 1, 2, 0, 4, 5}));
 
     // Damaged projects can have the same place twice, or one that doesn't exist.
     EXPECT_EQ(clean({1, 1, 200, 1, 1, 1}, {2}), (ProcessorOrder{1, 0, 2, 3, 4, 5}));
@@ -882,10 +894,12 @@ TEST_P(OtherEngineTest, PlaysAndKeepsChangedPresets)
     auto  shared_catalog = Catalog::shared();
     auto &catalog        = *shared_catalog;
     auto  slot           = find_slot(catalog, [&](auto &&preset) { return preset.effects.types[0] == type; });
-    if (slot == PRESET_SLOT_COUNT)
+    if (slot == PRESET_SLOT_COUNT && is_missing(type == ProcessorType::MixDelay ? COUNTER_STRIKE_2_APP_ID : HALF_LIFE_APP_ID))
     {
         GTEST_SKIP() << "The game isn't installed.";
     }
+
+    ASSERT_LT(slot, PRESET_SLOT_COUNT) << catalog.game_message();
 
     auto &preset = catalog[slot];
     auto  knobs  = find_knobs(type, preset.effects.values.processors[0]);
@@ -931,13 +945,10 @@ TEST_F(ProcessorTest, PlaysEveryPresetBackwards)
         SCOPED_TRACE(catalog->label(slot));
         ++count;
         EXPECT_EQ(clean_values(preset.effects, values), values);
-        EXPECT_TRUE(checker.works(*catalog, slot, values));
+        EXPECT_EQ(checker.check(*catalog, slot, values), PresetCheck::Works);
     }
 
-    if (count == 0)
-    {
-        GTEST_SKIP() << "No game is installed.";
-    }
+    EXPECT_GT(count, 0u);
 }
 
 // One preset for each engine, without a delay and with room for another effect.
@@ -977,7 +988,7 @@ TEST_F(ProcessorTest, PlaysAndKeepsAddedEffects)
             // These turn the sound up, and that's too much for a few presets that already do the same.
             auto name      = effect_name(addition.type);
             bool is_louder = name == "Compressor" || name == "Dynamics";
-            EXPECT_TRUE(is_louder || checker.works(*catalog, slot, values)) << name;
+            EXPECT_TRUE(is_louder || checker.check(*catalog, slot, values) == PresetCheck::Works) << name;
 
             // Every engine has a delay, and that's easy to tell apart.
             if (name == "Delay")
@@ -994,7 +1005,7 @@ TEST_F(ProcessorTest, PlaysAndKeepsAddedEffects)
             auto last = std::ranges::find_if(added.order, [&](auto &&place) { return added.added[place] != ProcessorType::None; });
             std::rotate(added.order.begin(), last, last + 1);
             EXPECT_EQ(clean_values(preset.effects, added), added);
-            EXPECT_TRUE(checker.works(*catalog, slot, added));
+            EXPECT_EQ(checker.check(*catalog, slot, added), PresetCheck::Works);
         }
 
         auto values                    = default_values();
@@ -1060,15 +1071,100 @@ private:
 
 } // namespace
 
+// The checker copies the engine to a folder in the temporary one first, so it can't start if there's a file in the way. Nobody knows if the values
+// are safe then.
+TEST_F(ProcessorTest, KeepsValuesThatCouldNotBeChecked)
+{
+    auto catalog = Catalog::shared();
+    auto slot    = find_slot(
+        *catalog,
+        [](auto &&preset)
+        { return preset.is_available && !preset.is_room && preset.mix == nullptr && preset.effects.types[0] == ProcessorType::Delay; }
+    );
+    ASSERT_LT(slot, PRESET_SLOT_COUNT);
+
+    auto &preset  = (*catalog)[slot];
+    auto  changed = preset.effects.values;
+    for (auto &&knob : find_knobs(ProcessorType::Delay, changed.processors[0]))
+    {
+        if (knob.unit == "ms")
+        {
+            changed.processors[0][knob.value] = std::lerp(knob.minimum, knob.maximum, 0.3f);
+        }
+    }
+
+    changed = clean_values(preset.effects, changed);
+    ASSERT_NE(changed, preset.effects.values);
+
+    auto values                    = default_values();
+    values[Parameter::PresetIndex] = to_normalized(Parameter::PresetIndex, (double)slot);
+    PluginState project{.values = values, .preset = preset.identity};
+    auto        own_audio = play_offline(project).first;
+
+    project.edits      = {{.game = preset.identity.game, .fingerprint = preset.identity.fingerprint, .values = changed}};
+    auto changed_audio = play_offline(project).first;
+    ASSERT_NE(changed_audio, own_audio);
+
+    Editor editor{};
+    auto   host = owned(new Vst::HostApplication{});
+    Player player{default_values(), 48000.0, Vst::kOffline, host};
+    ASSERT_EQ(player.processor().connect(&editor), kResultOk);
+
+    std::array<wchar_t, 32768> old_folder{};
+    ASSERT_NE(GetEnvironmentVariable(L"TMP", old_folder.data(), old_folder.size()), 0u);
+
+    auto folder = std::filesystem::temp_directory_path() / "source-dsp-tests" / "KeepsValuesThatCouldNotBeChecked";
+    std::filesystem::create_directories(folder);
+    ASSERT_TRUE(write_file(folder / "source-dsp", ""));
+    SetEnvironmentVariable(L"TMP", folder.c_str());
+    load(player.processor(), project);
+    SetEnvironmentVariable(L"TMP", old_folder.data());
+    std::filesystem::remove_all(folder);
+
+    auto request = owned(new Vst::HostMessage{});
+    request->setMessageID(PROJECT_MESSAGE);
+    EXPECT_EQ(player.processor().notify(request), kResultOk);
+    ASSERT_EQ(editor.changes().size(), 1);
+    EXPECT_EQ(editor.changes()[0].slot, slot);
+    EXPECT_EQ(editor.changes()[0].values, changed);
+
+    EXPECT_EQ(player.play(make_sine()), own_audio);
+
+    auto saved = save(player.processor());
+    ASSERT_TRUE(saved);
+    EXPECT_EQ(saved->edits, project.edits);
+
+    // Changing it again checks it again.
+    auto message = owned(new Vst::HostMessage{});
+    write_preset_message(message, {.slot = slot, .values = changed});
+    EXPECT_EQ(player.processor().notify(message), kResultOk);
+    save(player.processor());
+
+    auto restart_and_play = [](Player &restarted)
+    {
+        restarted.processor().setActive(false);
+        restarted.processor().setActive(true);
+
+        return restarted.play(make_sine());
+    };
+    Player checked{default_values(), 48000.0, Vst::kOffline};
+    load(checked.processor(), project);
+    EXPECT_EQ(restart_and_play(player), restart_and_play(checked));
+
+    player.processor().disconnect(&editor);
+}
+
 // The check runs on its own thread, but only the window's thread can tell the editor about it.
 TEST_F(ProcessorTest, ChangesRefusedValuesBack)
 {
     auto catalog = Catalog::shared();
     auto slot    = find_slot(*catalog, [](auto &&preset) { return preset.is_available && preset.identity.name == "Voice Chat"; });
-    if (slot == PRESET_SLOT_COUNT)
+    if (slot == PRESET_SLOT_COUNT && is_missing(COUNTER_STRIKE_2_APP_ID))
     {
-        GTEST_SKIP() << "Counter-Strike 2 and Deadlock aren't installed.";
+        GTEST_SKIP() << "Neither Counter-Strike 2 nor Deadlock is installed.";
     }
+
+    ASSERT_LT(slot, PRESET_SLOT_COUNT) << catalog->game_message();
 
     auto &effects  = (*catalog)[slot].effects;
     auto  accepted = effects.values;
@@ -1091,8 +1187,8 @@ TEST_F(ProcessorTest, ChangesRefusedValuesBack)
     ASSERT_NE(accepted, effects.values);
 
     PresetChecker checker{};
-    ASSERT_TRUE(checker.works(*catalog, slot, accepted));
-    ASSERT_FALSE(checker.works(*catalog, slot, refused));
+    ASSERT_EQ(checker.check(*catalog, slot, accepted), PresetCheck::Works);
+    ASSERT_EQ(checker.check(*catalog, slot, refused), PresetCheck::Refused);
 
     Editor editor{};
     auto   host      = owned(new Vst::HostApplication{});
@@ -1106,10 +1202,10 @@ TEST_F(ProcessorTest, ChangesRefusedValuesBack)
         write_preset_message(message, {.slot = slot, .values = values});
         EXPECT_EQ(processor->notify(message), kResultOk);
     };
-    auto run_messages = [&](std::chrono::milliseconds duration)
+    auto run_messages = [&](std::size_t change_count, std::chrono::milliseconds duration)
     {
         auto end = std::chrono::steady_clock::now() + duration;
-        while (std::chrono::steady_clock::now() < end && editor.changes().empty())
+        while (std::chrono::steady_clock::now() < end && editor.changes().size() < change_count)
         {
             MSG message{};
             while (PeekMessage(&message, nullptr, 0, 0, PM_REMOVE) != FALSE)
@@ -1122,11 +1218,11 @@ TEST_F(ProcessorTest, ChangesRefusedValuesBack)
     };
 
     change_to(accepted);
-    run_messages(std::chrono::milliseconds{300});
+    run_messages(1, std::chrono::milliseconds{300});
     EXPECT_TRUE(editor.changes().empty());
 
     change_to(refused);
-    run_messages(std::chrono::seconds{10});
+    run_messages(1, std::chrono::seconds{10});
     ASSERT_EQ(editor.changes().size(), 1);
     EXPECT_EQ(editor.changes()[0].slot, slot);
     EXPECT_EQ(editor.changes()[0].values, accepted);
@@ -1136,6 +1232,20 @@ TEST_F(ProcessorTest, ChangesRefusedValuesBack)
     ASSERT_TRUE(saved);
     ASSERT_EQ(saved->edits.size(), 1);
     EXPECT_EQ(saved->edits[0].values, accepted);
+
+    // A project's values go back too, and the editor asks for them. It would show the project's otherwise, and the next save would lose them.
+    auto &identity = (*catalog)[slot].identity;
+    load(*processor, {.values = default_values(), .edits = {{.game = identity.game, .fingerprint = identity.fingerprint, .values = refused}}});
+    auto request = owned(new Vst::HostMessage{});
+    request->setMessageID(PROJECT_MESSAGE);
+    EXPECT_EQ(processor->notify(request), kResultOk);
+    ASSERT_EQ(editor.changes().size(), 2);
+    EXPECT_EQ(editor.changes()[1].slot, slot);
+    EXPECT_EQ(editor.changes()[1].values, effects.values);
+
+    saved = save(*processor);
+    ASSERT_TRUE(saved);
+    EXPECT_TRUE(saved->edits.empty());
 
     processor->disconnect(&editor);
     processor->terminate();

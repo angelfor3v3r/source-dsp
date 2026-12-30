@@ -1,16 +1,19 @@
 #include "utility.hpp"
 
+#include <simdutf.h>
+
 #include <algorithm>
 #include <cerrno>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <expected>
 #include <filesystem>
 #include <format>
 #include <fstream>
 #include <ios>
 #include <optional>
-#include <simdutf.h>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -56,6 +59,18 @@ auto describe_failure(std::string_view action, std::string_view name) noexcept
 }
 
 } // namespace
+
+std::optional<double> parse_number(const std::string &text) noexcept
+{
+    char *end{};
+    auto  number = std::strtod(text.c_str(), &end);
+    if (end == text.c_str() || !std::isfinite(number))
+    {
+        return {};
+    }
+
+    return number;
+}
 
 std::size_t convert_characters(std::string_view text, char16_t *output) noexcept
 {

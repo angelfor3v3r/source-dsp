@@ -12,9 +12,10 @@
 #include "fading_slot.hpp"
 #include "rack.hpp"
 
+#include <CDSPResampler.h>
+
 #include <algorithm>
 #include <array>
-#include <CDSPResampler.h>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -120,9 +121,13 @@ void Effect::prepare(double sample_rate, const EffectSettings &settings, bool is
     }
 
     // Run silence through one sample at a time to find how far the output can fall behind. This covers every way the engine's blocks can line up with
-    // the host's samples, plus a second for the resamplers to start.
+    // the host's samples, plus a second for the resamplers to start. Odd sample rates have too many of them, which would take seconds. This is enough
+    // for all of them at 384 kHz.
+    constexpr std::size_t MAX_FRAMES = BLOCK_FRAMES * 1280;
+
     auto        rate        = (std::size_t)sample_rate;
-    auto        frame_count = rate + BLOCK_FRAMES * rate / std::gcd(rate, (std::size_t)ENGINE_SAMPLE_RATE);
+    auto        all_frames  = BLOCK_FRAMES * rate / std::gcd(rate, (std::size_t)ENGINE_SAMPLE_RATE);
+    auto        frame_count = rate + std::min(all_frames, MAX_FRAMES);
     float       silence{};
     std::size_t largest_gap{};
     m_block_size = 0;
@@ -130,6 +135,12 @@ void Effect::prepare(double sample_rate, const EffectSettings &settings, bool is
     {
         push({&silence, &silence}, 1);
         largest_gap = std::max(largest_gap, i - std::min(i, m_output[0].size()));
+    }
+
+    // The ways that weren't covered only differ by a fraction of a sample at each of the two resamplers.
+    if (all_frames > MAX_FRAMES)
+    {
+        largest_gap += 2;
     }
 
     m_latency     = (std::int32_t)largest_gap;
@@ -217,7 +228,8 @@ void Effect::push(ConstChannelPointers input, std::size_t frame_count)
     std::int32_t            resampled_count{};
     for (std::size_t i{}; i < 2; ++i)
     {
-        std::copy_n(input[i], frame_count, m_scratch[i].begin());
+        // Another plugin can send broken numbers, and those would stay in the resamplers and echoes.
+        std::transform(input[i], input[i] + frame_count, m_scratch[i].begin(), [](float sample) { return std::isfinite(sample) ? sample : 0.0f; });
         resampled_count = m_input_resamplers[i]->process(m_scratch[i].data(), (int)frame_count, resampled[i]);
     }
 
@@ -336,9 +348,9 @@ void Effect::process_preset()
     update_chain();
     m_history.push(m_block);
 
-    // If a chain is next, the old preset plays until that's ready.
+    // If a chain is next, the old preset plays until that has faded in.
     auto chain_preset = chain_settings().preset;
-    bool is_waiting   = chain_preset != 0 && chain_preset != m_playing.preset;
+    bool is_waiting   = chain_preset != 0 && (chain_preset != m_playing.preset || m_chain->is_fading());
     if (is_changed && !is_waiting && !m_preset_slot->is_fading())
     {
         std::optional<ProcessorOrder> sources{};
@@ -357,6 +369,7 @@ void Effect::process_preset()
         m_preset_slot->start(preset, {}, sources);
     }
 
+    auto      input = m_block;
     auto      dry   = m_block;
     std::span block = m_block;
     if (preset_delay() > 0)
@@ -368,7 +381,7 @@ void Effect::process_preset()
     std::ranges::copy(block.last(m_last_dry.size()), m_last_dry.begin());
 
     m_preset_slot->process(m_block);
-    m_chain->process(m_block);
+    m_chain->process(m_block, input);
 
     auto level = room_level();
     if (level != 1.0f || m_room_level != 1.0f)
@@ -446,8 +459,8 @@ void Effect::update_chain()
     bool is_change = settings != m_playing;
     if (settings.preset == 0)
     {
-        // If the engine plays the next preset, keep the old chain until that's ready.
-        bool is_waiting = m_preset_slot->preset() != engine_preset() || m_preset_slot->is_replaying();
+        // If the engine plays the next preset, keep the old chain until that has faded in.
+        bool is_waiting = m_preset_slot->preset() != engine_preset() || m_preset_slot->is_fading();
         if (is_change && !is_waiting)
         {
             m_chain->start(nullptr);

@@ -273,7 +273,7 @@ auto make_noise(std::size_t frame_count)
     for (auto &&frame : sound)
     {
         constexpr std::int32_t LOUD = 29000;
-        frame                       = {.left = random.next(-LOUD, LOUD), .right = random.next(-LOUD, LOUD)};
+        frame                       = make_noise_frame(random, LOUD);
     }
 
     return sound;
@@ -639,7 +639,8 @@ PresetValues clean_values(const EnginePreset &preset, const PresetValues &values
             places[i] = i;
         }
 
-        auto place = original.add(values.added[i]);
+        // Source carries echoes over by place, so the others have to stay where they are when one gets removed.
+        auto place = original.add(values.added[i], preset.can_reorder ? i : 0);
         if (!place)
         {
             continue;
@@ -694,7 +695,7 @@ void store_edit(std::vector<PresetEdit> &edits, const CatalogPreset &preset, con
     std::erase_if(edits, [&](auto &&edit) { return edit.game == identity.game && edit.fingerprint == identity.fingerprint; });
     if (values != preset.effects.values)
     {
-        edits.emplace_back(identity.game, identity.fingerprint, values);
+        edits.emplace_back(PresetEdit{.game = identity.game, .fingerprint = identity.fingerprint, .values = values});
     }
 }
 
@@ -713,14 +714,15 @@ std::vector<PresetEdit> clean_edits(const Catalog &catalog, std::vector<PresetEd
     return edits;
 }
 
-bool PresetChecker::works(const Catalog &catalog, std::size_t slot, const PresetValues &values)
+PresetCheck PresetChecker::check(const Catalog &catalog, std::size_t slot, const PresetValues &values)
 {
     auto effects = catalog[slot].effects.with(values);
     if (effects.is_empty())
     {
-        return true;
+        return PresetCheck::Works;
     }
 
+    auto to_check = [](bool works) noexcept { return works ? PresetCheck::Works : PresetCheck::Refused; };
     if (catalog[slot].mix != nullptr)
     {
         // Feedback that keeps getting louder takes a moment to show.
@@ -728,7 +730,7 @@ bool PresetChecker::works(const Catalog &catalog, std::size_t slot, const Preset
 
         auto sound = make_noise(GRAPH_FRAMES);
 
-        return catalog[slot].mix->try_graph(catalog[slot].graph, values, sound);
+        return to_check(catalog[slot].mix->try_graph(catalog[slot].graph, values, sound));
     }
 
     if (catalog[slot].is_room)
@@ -738,9 +740,14 @@ bool PresetChecker::works(const Catalog &catalog, std::size_t slot, const Preset
             m_room_process = catalog.rooms()->start().value_or(nullptr);
         }
 
+        if (m_room_process == nullptr)
+        {
+            return PresetCheck::Unavailable;
+        }
+
         auto sound = make_noise(BLOCK_FRAMES * 20);
 
-        return m_room_process != nullptr && try_room(*m_room_process, to_room_values(effects), sound);
+        return to_check(try_room(*m_room_process, to_room_values(effects), sound));
     }
 
     if (m_engine == nullptr)
@@ -748,13 +755,13 @@ bool PresetChecker::works(const Catalog &catalog, std::size_t slot, const Preset
         auto directory = find_engine_directory();
         if (!directory)
         {
-            return false;
+            return PresetCheck::Unavailable;
         }
 
         auto engine = Engine::load(directory.value(), {catalog.preset_text()});
         if (!engine)
         {
-            return false;
+            return PresetCheck::Unavailable;
         }
 
         m_engine = std::move(engine.value());
@@ -766,12 +773,12 @@ bool PresetChecker::works(const Catalog &catalog, std::size_t slot, const Preset
     auto sound = make_noise(BLOCK_FRAMES * 4);
     if (m_engine->try_preset(preset, sound))
     {
-        return true;
+        return PresetCheck::Works;
     }
 
     m_engine = nullptr;
 
-    return false;
+    return PresetCheck::Refused;
 }
 
 } // namespace source_dsp

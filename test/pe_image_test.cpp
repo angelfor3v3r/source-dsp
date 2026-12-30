@@ -350,10 +350,10 @@ TEST(PeImageTest, FindsImports)
 TEST(PeImageTest, SearchesA32BitDll)
 {
     auto file = read_file(SOURCE_DSP_SCANNED_DLL);
-    ASSERT_TRUE(file.has_value());
+    ASSERT_TRUE(file) << file.error();
 
     auto image = Image32::load(file.value());
-    ASSERT_TRUE(image.has_value());
+    ASSERT_TRUE(image);
 
     // Each object starts with a pointer to its vtable, and then has a number.
     auto is_vtable_of = [&](std::uint32_t vtable, std::uint32_t number) noexcept
@@ -382,10 +382,10 @@ TEST(PeImageTest, FindsWhereA32BitDllUsesText)
 {
     constexpr auto TEXT = "a text to look for";
     auto           file = read_file(SOURCE_DSP_SCANNED_DLL);
-    ASSERT_TRUE(file.has_value());
+    ASSERT_TRUE(file) << file.error();
 
     auto original = Image32::load(file.value());
-    ASSERT_TRUE(original.has_value());
+    ASSERT_TRUE(original);
 
     auto texts = original->find_strings(TEXT);
     ASSERT_EQ(texts.size(), 1);
@@ -405,7 +405,7 @@ TEST(PeImageTest, FindsWhereA32BitDllUsesText)
     ASSERT_EQ(planted, 2);
 
     auto image = Image32::load(file.value());
-    ASSERT_TRUE(image.has_value());
+    ASSERT_TRUE(image);
 
     // There's a numbered `nop` after each use, and the number comes after its first 3 bytes.
     auto [uses] = image->find_string_uses({TEXT});
@@ -421,7 +421,7 @@ TEST(PeImageTest, FindsWhereA32BitDllUsesText)
     headers->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_BASERELOC] = {};
 
     auto stripped = Image32::load(file.value());
-    ASSERT_TRUE(stripped.has_value());
+    ASSERT_TRUE(stripped);
 
     auto [stripped_uses] = stripped->find_string_uses({TEXT});
     EXPECT_TRUE(std::ranges::includes(stripped_uses, uses));

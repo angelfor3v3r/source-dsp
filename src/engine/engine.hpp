@@ -157,8 +157,8 @@ struct EnginePreset
     // Whether there's room for this effect, and it's allowed here.
     bool can_add(ProcessorType type) const noexcept;
 
-    // Adds an effect in the first free place and returns that place. Returns nothing if it can't be added.
-    std::optional<std::size_t> add(ProcessorType type) noexcept;
+    // Adds an effect at `wanted_place`, or in the first free place if that one is taken. Returns its place, or nothing if it can't be added.
+    std::optional<std::size_t> add(ProcessorType type, std::size_t wanted_place = 0) noexcept;
 
     // Returns the preset with changed values, including the effects they add.
     EnginePreset with(const PresetValues &changed) const noexcept;
@@ -180,7 +180,7 @@ class Engine
     };
 
 public:
-    explicit Engine(Key) {}
+    explicit Engine(Key) noexcept {}
 
     // `bin_directory` holds the 64-bit `engine.dll`, and `preset_files` are the texts of `dsp_presets.txt` files. The presets are numbered in order,
     // and each file goes on where the one before it stopped. This is slow and allocates, so never call it on an audio thread.
@@ -203,9 +203,10 @@ public:
     // Returns whether this engine's slots are like the ones that `copy_sound` knows. This starts some of the presets, so they all have to work.
     [[nodiscard]] bool knows_slots();
 
-    // Copies the echoes and tails of a slot to one that hasn't played yet, `volume` times as loud. For each effect of the new slot, `sources` has its
-    // place in the old one, and effects that weren't in there start silent. Returns false if there's nothing long enough to copy. Filters, diffusors
-    // and pitch shifters alone don't count, since a second of old input is all they need to sound right.
+    // Copies the echoes and tails of a slot to one that hasn't played yet, `volume` times as loud. Oscillators go on from where they are. For each
+    // effect of the new slot, `sources` has its place in the old one, and effects that weren't in there start silent. Returns false if there's
+    // nothing long enough to copy. Filters, diffusors and pitch shifters alone don't count, since a second of old input is all they need to sound
+    // right.
     bool copy_sound(std::int32_t old_slot, std::int32_t new_slot, const ProcessorOrder &sources, float volume) noexcept;
 
     // Changes a preset in the loaded file. A slot copies its preset when it starts, so slots already using it keep their sound.

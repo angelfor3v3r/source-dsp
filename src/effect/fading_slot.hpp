@@ -50,21 +50,19 @@ public:
     // The engine only has room for two heavy presets, so wait for a fade to finish before starting another one.
     bool is_fading() const noexcept { return m_previous_slot.has_value(); }
 
-    // Whether a new preset is still playing the old input. Until it's done, the old one is all you hear.
-    bool is_replaying() const noexcept { return m_replay.has_value(); }
-
     // Fades to a preset, even if it's the one that's already running. Pass `sources` when it's a changed version of the old one, so it keeps the
     // echoes and tails. They work like in `Engine::copy_sound`.
     void start(std::int32_t preset, std::optional<SlotLevels> levels = {}, const std::optional<ProcessorOrder> &sources = {});
 
-    // Switches to a preset right away and forgets the old sound.
-    void reset(std::int32_t preset, std::optional<SlotLevels> levels = {});
+    // Switches to a preset right away and forgets the old sound. The next sound fades in, but at the start of playback it shouldn't, so none of it is
+    // lost.
+    void reset(std::int32_t preset, std::optional<SlotLevels> levels = {}, bool fades_in = true);
 
     // Forgets the old sound and keeps the preset and its levels.
     void clear() { reset(m_preset, m_levels); }
 
-    // The same, but for the start of playback. The next sound doesn't fade in, so none of it is lost.
-    void restart();
+    // The same, but for the start of playback.
+    void restart() { reset(m_preset, m_levels, false); }
 
     // Plays some of the old input early, so the next `process` has less left to do. `frame_count` is how much of the next block there is so far. This
     // doesn't change the sound.
@@ -91,7 +89,8 @@ private:
     // How many blocks of old input it played since the last `process`.
     std::size_t m_replayed_blocks{};
 
-    // Set when a slot replaces another one without any old input to play, but not for the first, so sound isn't lost at the start of playback.
+    // Fades the next block in. Set when a slot replaces another one without any old input to play, but not at the start of playback, where that would
+    // make the first note quieter.
     bool m_is_fresh{};
 };
 

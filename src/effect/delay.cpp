@@ -3,14 +3,16 @@
 #include "block.hpp"
 #include "effect_unit.hpp"
 #include "engine/engine.hpp"
+#include "fading_slot.hpp"
 #include "filter.hpp"
-#include "utility.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <numbers>
+#include <optional>
+#include <utility>
 
 namespace source_dsp
 {
@@ -23,21 +25,12 @@ constexpr std::size_t LINE_FRAMES = BLOCK_FRAMES * 1000;
 
 constexpr std::int32_t FILTER_PRESET = 1;
 
-constexpr std::int32_t DRIVE_GAIN      = 0;
-constexpr std::int32_t DRIVE_THRESHOLD = 1;
-
 // How late these make the sound at the highest setting, on average. Without taking this off the time, the echoes would drift off the beat.
 constexpr auto CHORUS_MILLISECONDS   = 5.2f;
 constexpr auto DIFFUSOR_MILLISECONDS = 60.0f;
 
 // The most of an echo that can go into the next one.
 constexpr auto LOOP_GAIN_LIMIT = 0.95f;
-
-// Clipping makes the sound quieter, so half of the drive is added back.
-auto drive_gain(const DelaySettings &settings) noexcept
-{
-    return to_linear(settings.drive_decibels / 2.0f);
-}
 
 // How much the chorus and the diffusor can turn an echo up to keep its level.
 auto loop_mix_gain(const DelaySettings &settings) noexcept
@@ -55,14 +48,20 @@ Delay::Delay(Engine &engine) :
 
 void Delay::clear()
 {
+    forget();
+    m_is_at_start = true;
+}
+
+void Delay::forget()
+{
     if (m_filled == 0)
     {
         return;
     }
 
-    m_filled = 0;
-    m_filter_slot.clear();
-    m_safe_filter_slot.clear();
+    m_filled        = 0;
+    m_held          = {};
+    m_hold_progress = 0.0f;
     m_drive.clear();
     m_chorus.clear();
     m_diffusor.clear();
@@ -70,11 +69,20 @@ void Delay::clear()
 
 void Delay::process(Block &block, const DelaySettings &settings)
 {
-    bool is_on = settings.mode != DelayMode::Off;
+    bool is_on         = settings.mode != DelayMode::Off;
+    auto direct_target = is_on ? std::min((1.0f - settings.mix) * 2.0f, 1.0f) : 1.0f;
+    auto echo_target   = is_on ? std::min(settings.mix * 2.0f, 1.0f) : 0.0f;
+    bool is_at_start   = std::exchange(m_is_at_start, false);
+    if (is_at_start)
+    {
+        m_direct_gain = direct_target;
+        m_echo_gain   = echo_target;
+    }
+
     if (!is_on && m_echo_gain == 0.0f)
     {
         // Otherwise, the old echoes are heard when the delay is turned back on.
-        clear();
+        forget();
 
         return;
     }
@@ -99,7 +107,7 @@ void Delay::process(Block &block, const DelaySettings &settings)
         m_time_fade_blocks = FADE_BLOCKS;
     }
 
-    update_filter(settings);
+    update_filter(settings, is_at_start);
 
     Block echoes{};
     Block loop{};
@@ -134,12 +142,7 @@ void Delay::process(Block &block, const DelaySettings &settings)
     m_safe_filter_slot.process(safe);
     replace_overflows(loop, safe, m_safe_levels);
 
-    auto threshold = to_linear(-settings.drive_decibels);
-    m_drive.process(
-        loop,
-        {{{.parameter = DRIVE_GAIN, .value = drive_gain(settings)}, {.parameter = DRIVE_THRESHOLD, .value = threshold}}},
-        settings.drive_decibels > 0.0f ? 1.0f : 0.0f
-    );
+    m_drive.process(loop, drive_values(settings.drive_decibels), settings.drive_decibels > 0.0f ? 1.0f : 0.0f);
     m_chorus.process(loop, {}, settings.chorus * CHORUS_FULL_MIX);
     m_diffusor.process(loop, {}, settings.diffusion);
     reduce(loop, settings);
@@ -147,8 +150,6 @@ void Delay::process(Block &block, const DelaySettings &settings)
     m_position = (m_position + BLOCK_FRAMES) % LINE_FRAMES;
     m_filled   = std::min(m_filled + BLOCK_FRAMES, LINE_FRAMES);
 
-    auto direct_target = is_on ? std::min((1.0f - settings.mix) * 2.0f, 1.0f) : 1.0f;
-    auto echo_target   = is_on ? std::min(settings.mix * 2.0f, 1.0f) : 0.0f;
     for (std::size_t i{}; i < BLOCK_FRAMES; ++i)
     {
         auto progress  = block_progress(i);
@@ -167,7 +168,7 @@ void Delay::process(Block &block, const DelaySettings &settings)
 Delay::Routing Delay::route(const DelaySettings &settings) noexcept
 {
     // Every pass goes through the effects again, so the echoes would grow without taking their gain back off here.
-    auto feedback = std::min(settings.feedback, LOOP_GAIN_LIMIT / loop_mix_gain(settings)) / drive_gain(settings);
+    auto feedback = std::min(settings.feedback, LOOP_GAIN_LIMIT / loop_mix_gain(settings)) / drive_gain(settings.drive_decibels);
     switch (settings.mode)
     {
     case DelayMode::Standard:
@@ -210,9 +211,11 @@ Delay::Routing Delay::route(const DelaySettings &settings) noexcept
     return {};
 }
 
-void Delay::update_filter(const DelaySettings &settings)
+void Delay::update_filter(const DelaySettings &settings, bool is_at_start)
 {
-    if (m_filter_slot.is_fading() || (m_filter == settings.filter && m_tone_hertz == settings.tone_hertz))
+    bool is_empty   = m_filled == 0;
+    bool is_changed = m_filter != settings.filter || m_tone_hertz != settings.tone_hertz;
+    if (!is_empty && (m_filter_slot.is_fading() || !is_changed))
     {
         return;
     }
@@ -220,11 +223,22 @@ void Delay::update_filter(const DelaySettings &settings)
     m_filter     = settings.filter;
     m_tone_hertz = settings.tone_hertz;
 
+    auto start = [&](FadingSlot &slot, std::int32_t preset, std::optional<SlotLevels> levels = {})
+    {
+        if (is_empty)
+        {
+            slot.reset(preset, levels, !is_at_start);
+        }
+        else
+        {
+            slot.start(preset, levels);
+        }
+    };
     if (m_filter == DelayFilter::Off)
     {
         // The levels stay, since the old filter can still overflow while it fades out.
-        m_filter_slot.start(0);
-        m_safe_filter_slot.start(0);
+        start(m_filter_slot, 0);
+        start(m_safe_filter_slot, 0);
 
         return;
     }
@@ -236,8 +250,8 @@ void Delay::update_filter(const DelaySettings &settings)
     }
 
     m_safe_levels = filter_levels(kind, m_tone_hertz);
-    m_filter_slot.start(FILTER_PRESET);
-    m_safe_filter_slot.start(FILTER_PRESET, m_safe_levels);
+    start(m_filter_slot, FILTER_PRESET);
+    start(m_safe_filter_slot, FILTER_PRESET, m_safe_levels);
 }
 
 void Delay::reduce(Block &block, const DelaySettings &settings) noexcept

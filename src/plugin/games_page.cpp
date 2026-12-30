@@ -85,8 +85,8 @@ auto store_app_of(std::uint32_t app_id) noexcept
 
 GamesPage::GamesPage(const Theme &theme, std::function<void(std::uint32_t)> on_hide) : CViewContainer{{}}, m_on_hide{std::move(on_hide)}
 {
-    auto top     = 0.0;
-    auto add_row = [&](std::string_view name, std::uint32_t app_id, std::uint32_t games)
+    double top{};
+    auto   add_row = [&](std::string_view name, std::uint32_t app_id, std::uint32_t games)
     {
         Row row{.app_id = app_id, .games = games};
         if (games == 0)
@@ -109,7 +109,6 @@ GamesPage::GamesPage(const Theme &theme, std::function<void(std::uint32_t)> on_h
         m_rows.emplace_back(row);
         top += ROW_STEP;
     };
-
     auto  sources = preset_sources();
     auto &sdk     = sources[(std::size_t)PresetGame::Source];
     add_row(sdk.name, sdk.app_id, bit_of(PresetGame::Source));

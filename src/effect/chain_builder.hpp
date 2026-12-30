@@ -65,7 +65,7 @@ public:
     // How much `InputHistory` keeps for that. The extra 4 seconds are for new input that comes in while a chain is still playing the old one.
     static constexpr std::size_t HISTORY_BLOCKS = REPLAY_BLOCKS + 344;
 
-    // All of these have to outlive this.
+    // All of these have to outlive this, and every chain has to be gone before this is.
     ChainBuilder(Catalog &catalog, Engine &engine, const InputHistory &history);
     ~ChainBuilder();
 

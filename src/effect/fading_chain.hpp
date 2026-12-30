@@ -8,7 +8,7 @@
 namespace source_dsp
 {
 
-// Runs a preset that doesn't play in the engine and fades to the next one. Without one, the sound goes through unchanged.
+// Runs a preset that doesn't play in the engine and fades to the next one. Without one, you hear what the engine plays.
 class FadingChain
 {
 public:
@@ -23,7 +23,9 @@ public:
     void start(ChainPointer chain) noexcept;
 
     void restart_random(std::uint32_t seed);
-    void process(Block &block);
+
+    // `block` is what the engine made out of `input`. A chain only gets `input`, so the engine's preset can't end up in its reverb while they fade.
+    void process(Block &block, const Block &input);
 
 private:
     ChainPointer m_chain{};

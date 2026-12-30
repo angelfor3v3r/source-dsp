@@ -32,7 +32,7 @@ namespace source_dsp
 namespace
 {
 
-// Older versions started with the first value, which is never this high.
+// Older versions started with the first value. That's a `double`, and none of them look like this number.
 constexpr int64 STATE_MARKER = 0x7FFF534453500001;
 
 // What preset files start with. A later version of the format needs another number.

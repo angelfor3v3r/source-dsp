@@ -30,6 +30,13 @@ void Tremolo::process(Block &block, Waveform waveform, float hertz, float depth)
     m_oscillator.process(
         wave, {{{.parameter = LFO_WAVE, .value = (float)waveform}, {.parameter = LFO_RATE, .value = hertz}}}, depth > 0.0f ? 1.0f : 0.0f
     );
+    if (m_is_at_start)
+    {
+        m_volume      = (float)wave[0].left / LFO_PEAK;
+        m_depth       = depth;
+        m_is_at_start = false;
+    }
+
     if (depth == 0.0f && m_depth == 0.0f)
     {
         m_volume = 0.0f;
@@ -45,6 +52,12 @@ void Tremolo::process(Block &block, Waveform waveform, float hertz, float depth)
     }
 
     m_depth = depth;
+}
+
+void Tremolo::clear()
+{
+    m_oscillator.clear();
+    m_is_at_start = true;
 }
 
 } // namespace source_dsp

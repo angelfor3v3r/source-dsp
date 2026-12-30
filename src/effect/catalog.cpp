@@ -1,5 +1,6 @@
 #include "catalog.hpp"
 
+#include "block.hpp"
 #include "engine/engine.hpp"
 #include "engine/graph_file.hpp"
 #include "engine/library.hpp"
@@ -173,13 +174,17 @@ std::optional<std::pair<std::int32_t, std::string_view>> identify_graph(PresetGa
         auto [end, error] = std::from_chars(rest.data(), rest.data() + rest.size(), number);
         if (error == std::errc{})
         {
-            return std::pair{FIRST_REVERB_INDEX + number, rest.substr((std::size_t)(end - rest.data()))};
+            return {{FIRST_REVERB_INDEX + number, rest.substr((std::size_t)(end - rest.data()))}};
         }
     }
 
     auto effect = std::ranges::find_if(GRAPH_EFFECTS, [&](auto &&candidate) { return candidate.game == game && candidate.name == name; });
+    if (effect == GRAPH_EFFECTS.end())
+    {
+        return {};
+    }
 
-    return effect != GRAPH_EFFECTS.end() ? std::optional{std::pair{effect->index, name}} : std::nullopt;
+    return {{effect->index, name}};
 }
 
 // Both games play these at full volume next to the sound that they're for.
@@ -361,8 +366,7 @@ auto make_test_sound(std::size_t frame_count)
     {
         constexpr std::int32_t LOUD  = 29000;
         constexpr std::int32_t QUIET = 1000;
-        auto                   level = i < frame_count / 2 ? LOUD : QUIET;
-        sound[i]                     = {.left = random.next(-level, level), .right = random.next(-level, level)};
+        sound[i]                     = make_noise_frame(random, i < frame_count / 2 ? LOUD : QUIET);
     }
 
     return sound;
@@ -390,7 +394,7 @@ class PresetTester
 {
 public:
     PresetTester(
-        const std::filesystem::path &bin_directory, const RoomLibrary *rooms, std::unique_ptr<RoomProcess> room_process, std::span<Entry> entries
+        const std::filesystem::path &bin_directory, RoomLibrary *rooms, std::unique_ptr<RoomProcess> room_process, std::span<Entry> entries
     ) noexcept : m_bin_directory{bin_directory}, m_rooms{rooms}, m_room_process{std::move(room_process)}, m_entries{entries}
     {}
 
@@ -403,8 +407,12 @@ public:
         if (m_entries[entry].mix != nullptr)
         {
             m_entries[entry].works = m_entries[entry].mix->try_graph(graph, graph.effects.values, sound);
+            if (!m_entries[entry].works)
+            {
+                return {};
+            }
 
-            return m_entries[entry].works ? std::optional{hash_sound(sound)} : std::nullopt;
+            return hash_sound(sound);
         }
 
         if (m_entries[entry].is_room)
@@ -480,7 +488,7 @@ private:
     }
 
     const std::filesystem::path &m_bin_directory;
-    const RoomLibrary           *m_rooms{};
+    RoomLibrary                 *m_rooms{};
     std::unique_ptr<RoomProcess> m_room_process{};
     std::span<Entry>             m_entries{};
     std::unique_ptr<Engine>      m_engine{};
@@ -622,7 +630,7 @@ void find_additions(std::span<CatalogPreset> presets)
                 continue;
             }
 
-            auto &addition = additions->emplace_back(type, effects.values.processors[i]);
+            auto &addition = additions->emplace_back(AddableEffect{.type = type, .values = effects.values.processors[i]});
             if (preset.mix != nullptr)
             {
                 addition.settings = preset.graph.settings[i];
@@ -754,7 +762,16 @@ Catalog::Catalog(const GameFiles &files, const std::filesystem::path &bin_direct
             auto  fingerprint = source_dsp::fingerprint(preset);
             bool  works       = is_supported(preset);
             auto  number      = works ? engine_presets.try_emplace(fingerprint, (std::int32_t)entries.size()).first->second : 0;
-            entries.emplace_back(game, (std::int32_t)j, std::move(preset), fingerprint, works).engine_preset = number;
+            entries.emplace_back(
+                Entry{
+                    .game          = game,
+                    .index         = (std::int32_t)j,
+                    .preset        = std::move(preset),
+                    .fingerprint   = fingerprint,
+                    .works         = works,
+                    .engine_preset = number
+                }
+            );
         }
     };
 
@@ -791,7 +808,17 @@ Catalog::Catalog(const GameFiles &files, const std::filesystem::path &bin_direct
             FilePreset preset{.name = name, .settings = graph.text()};
             auto       fingerprint = source_dsp::fingerprint(preset);
             preset.settings        = EMPTY_SETTINGS;
-            entries.emplace_back((PresetGame)i, index, std::move(preset), fingerprint, true, source.mix, std::move(prepared.value()));
+            entries.emplace_back(
+                Entry{
+                    .game        = (PresetGame)i,
+                    .index       = index,
+                    .preset      = std::move(preset),
+                    .fingerprint = fingerprint,
+                    .works       = true,
+                    .mix         = source.mix,
+                    .graph       = std::move(prepared.value())
+                }
+            );
         }
 
         if (m_game_errors[i].empty() && !source.error.empty())

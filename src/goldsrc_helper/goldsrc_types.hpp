@@ -9,13 +9,21 @@
 namespace source_dsp
 {
 
-struct cvar_t;
+using InitializeRoomsFn = void(__cdecl *)();
+using ProcessRoomFn     = void(__cdecl *)(std::int32_t frame_count, std::int32_t is_filter_on, std::int32_t is_reverb_on);
+using RandomLongFn      = std::int32_t(__cdecl *)(std::int32_t minimum, std::int32_t maximum);
 
-using InitializeRoomsFn       = void(__cdecl *)();
-using ProcessRoomFn           = void(__cdecl *)(std::int32_t frame_count, std::int32_t is_filter_on, std::int32_t is_reverb_on);
-using Cvar_RegisterVariableFn = void(__cdecl *)(cvar_t *variable);
-using Cvar_SetValueFn         = void(__cdecl *)(const char *name, float value);
-using RandomLongFn            = std::int32_t(__cdecl *)(std::int32_t minimum, std::int32_t maximum);
+// A console variable. The game is 32-bit, and the plugin reads this from its file, so these are addresses instead of pointers.
+struct cvar_t
+{
+    std::uint32_t name{};
+    std::uint32_t string{}; // The default.
+    std::int32_t  flags{};
+    float         value{};
+    std::uint32_t next{};
+};
+
+static_assert(sizeof(cvar_t) == 20);
 
 // What the game knows about the sound card. The room effects only read the two speeds.
 struct dma_t

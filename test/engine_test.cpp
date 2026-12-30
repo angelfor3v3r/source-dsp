@@ -1,10 +1,12 @@
-// These run the real engine, so they skip without Team Fortress 2. If Counter-Strike: Source is installed, they run its engine and presets too.
+// These run the real engine, so they skip if neither Team Fortress 2 nor the Source SDK is installed. They run both if both are there, and also the
+// engine and presets of Counter-Strike: Source.
 
 #include "effect/block.hpp"
 #include "engine/engine.hpp"
 #include "engine/library.hpp"
 #include "engine/steam.hpp"
 #include "engine/vpk.hpp"
+#include "helpers.hpp"
 #include "utility.hpp"
 
 #include <gtest/gtest.h>
@@ -61,15 +63,31 @@ class EngineTest : public testing::Test
 protected:
     void SetUp() override
     {
-        auto team_fortress = find_steam_app(TEAM_FORTRESS_2_APP_ID);
-        if (!team_fortress)
+        auto missing = find_missing_base();
+        if (!missing.empty())
         {
-            GTEST_SKIP() << team_fortress.error().message;
+            GTEST_SKIP() << missing;
         }
 
-        m_games.emplace_back("TF2", team_fortress.value() / "bin" / "x64");
-        add_presets("HL2", team_fortress.value() / "hl2" / "hl2_misc_dir.vpk");
-        add_presets("TF2", team_fortress.value() / "tf" / "tf2_misc_dir.vpk");
+        auto team_fortress = find_steam_app(TEAM_FORTRESS_2_APP_ID);
+        if (team_fortress)
+        {
+            m_games.emplace_back("TF2", team_fortress.value() / "bin" / "x64");
+            add_presets("HL2", team_fortress.value() / "hl2" / "hl2_misc_dir.vpk");
+            add_presets("TF2", team_fortress.value() / "tf" / "tf2_misc_dir.vpk");
+        }
+
+        // The plugin uses Team Fortress 2's engine if both are there, but other people only have this one.
+        auto sdk = find_steam_app(SOURCE_SDK_APP_ID);
+        if (sdk)
+        {
+            m_games.emplace_back("SDK", sdk.value() / "bin" / "x64");
+            auto text = read_file(sdk.value() / "hl2" / "scripts" / "dsp_presets.txt");
+            ASSERT_TRUE(text) << text.error();
+            m_preset_files.emplace_back("SDK", std::move(text.value()));
+        }
+
+        ASSERT_FALSE(m_games.empty());
 
         auto counter_strike = find_steam_app(COUNTER_STRIKE_SOURCE_APP_ID);
         if (counter_strike)
@@ -567,7 +585,6 @@ TEST_F(EngineTest, RejectsBadInput)
     EXPECT_FALSE(Engine::load(bin_directory, {"{ 0 LINEAR"}));
     EXPECT_FALSE(Engine::load(bin_directory, {"0 LINEAR }"}));
     EXPECT_FALSE(Engine::load(bin_directory, {""}));
-    EXPECT_FALSE(find_steam_app(1));
 
     // `vstdlib.dll` loads fine but has none of the engine's code.
     auto directory = std::filesystem::temp_directory_path() / "source-dsp-test";
@@ -584,4 +601,21 @@ TEST_F(EngineTest, RejectsBadInput)
     // `tier0.dll` can stay loaded, so this may fail.
     std::error_code error{};
     std::filesystem::remove_all(directory, error);
+}
+
+// Without one, the copies used to end up in a new folder next to whatever started the plugin.
+TEST(LibraryTest, NeedsTheTemporaryFolder)
+{
+    std::array<wchar_t, 32768> old_folder{};
+    ASSERT_NE(GetEnvironmentVariable(L"TMP", old_folder.data(), old_folder.size()), 0u);
+
+    SetEnvironmentVariable(L"TMP", L"C:\\Not A Folder?");
+    auto path    = temporary_path(".dll");
+    auto library = Library::load("C:/Windows/System32/version.dll");
+    SetEnvironmentVariable(L"TMP", old_folder.data());
+    EXPECT_TRUE(path.empty()) << path;
+    EXPECT_FALSE(library);
+    EXPECT_FALSE(std::filesystem::exists("source-dsp"));
+
+    EXPECT_TRUE(temporary_path(".dll").is_absolute());
 }

@@ -38,7 +38,7 @@ private:
     void                 *m_module{};
 };
 
-// Returns a new path for a temporary file. It also deletes the files of hosts that crashed.
+// Returns a new path for a temporary file, or an empty one if Windows' temporary folder is missing. It also deletes the files of hosts that crashed.
 std::filesystem::path temporary_path(std::string_view extension);
 
 // Why a Windows function failed, from its `GetLastError`. It's in English if Windows has that.

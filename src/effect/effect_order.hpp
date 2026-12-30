@@ -26,6 +26,8 @@ enum class EffectStep : std::uint8_t
 
 constexpr std::size_t EFFECT_STEP_COUNT = 12;
 
+static_assert(EFFECT_STEP_COUNT == (std::size_t)EffectStep::Delay + 1);
+
 // From the first to the last.
 using EffectOrder = std::array<EffectStep, EFFECT_STEP_COUNT>;
 

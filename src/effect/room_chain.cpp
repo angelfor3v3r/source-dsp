@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -33,6 +34,7 @@ struct RoomPart
     std::size_t switch_value{};
 };
 
+// Past the last of a part's values, for one that no value turns off.
 constexpr std::size_t NO_SWITCH = 3;
 
 // In the order that the game runs them.
@@ -158,14 +160,24 @@ std::unique_ptr<PresetChain> RoomPool::create(Engine &engine, const RoomValues &
     // Resetting fails if it crashed.
     while (slot->process == nullptr || !slot->process->reset(values, seed))
     {
-        // Values that crash the game's code don't get here, so something else must be wrong if it keeps happening.
-        constexpr std::size_t MAX_STARTS = 6;
+        // Values that crash the game's code don't get here, so something else must be wrong if it keeps happening. A few crashes over a long session
+        // are fine.
+        constexpr std::size_t          MAX_STARTS = 6;
+        constexpr std::chrono::minutes QUIET_TIME{1};
+
+        auto now = std::chrono::steady_clock::now();
+        if (now - m_last_start > QUIET_TIME)
+        {
+            m_start_count = 0;
+        }
+
         if (m_start_count == MAX_STARTS)
         {
             return nullptr;
         }
 
         ++m_start_count;
+        m_last_start = now;
         auto process = m_library->start();
         if (process)
         {

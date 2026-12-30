@@ -70,8 +70,8 @@ public:
     // several classes have this name, which can happen in unnamed namespaces.
     //
     // `name` is the C++ name, such as `source_dsp::Engine` or `Queue<int>`, or a decorated one, such as `.?AVEngine@source_dsp@@`. A template needs
-    // all of its arguments, including the default ones, and they're spelled like `typeid(T).name()` does it: `__int64` instead of `long long`, and
-    // `Sound const *` instead of `const Sound *`.
+    // all of its arguments, including the default ones, and they're spelled like `typeid(T).name()` does it, such as `__int64` instead of `long long`
+    // and `Sound const *` instead of `const Sound *`.
     std::vector<Vtable> find_vtables(std::string_view name);
 
     // Returns the vtable at the start of a class's objects, or null.

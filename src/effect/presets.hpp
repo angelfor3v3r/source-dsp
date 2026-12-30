@@ -28,6 +28,8 @@ enum class PresetGame : std::uint8_t
 
 constexpr std::size_t PRESET_GAME_COUNT = 12;
 
+static_assert(PRESET_GAME_COUNT == (std::size_t)PresetGame::Source + 1);
+
 // The headings in the preset menu.
 inline constexpr std::array<std::string_view, PRESET_GAME_COUNT> PRESET_GAME_NAMES{
     "Team Fortress 2",

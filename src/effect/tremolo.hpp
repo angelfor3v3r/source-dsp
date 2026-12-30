@@ -28,13 +28,14 @@ public:
     // Does nothing while `depth` is 0.
     void process(Block &block, Waveform waveform, float hertz, float depth);
 
-    // Starts the wave over.
-    void clear() { m_oscillator.clear(); }
+    // Starts the wave over, for the start of playback.
+    void clear();
 
 private:
     EffectUnit m_oscillator;
     float      m_volume{};
     float      m_depth{};
+    bool       m_is_at_start = true;
 };
 
 } // namespace source_dsp

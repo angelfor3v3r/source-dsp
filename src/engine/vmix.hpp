@@ -276,10 +276,10 @@ private:
 
     struct Class
     {
-        void             **vtable{};
-        std::size_t        size{};
-        std::size_t        settings_offset{};
-        const SchemaClass *settings_class{};
+        void       **vtable{};
+        std::size_t  size{};
+        std::size_t  settings_offset{};
+        SchemaClass *settings_class{};
 
         // In the order of `ProcessorValues`.
         std::vector<Setting> settings{};

@@ -11,7 +11,7 @@
 namespace source_dsp
 {
 
-// Checks changed presets on its own thread. That plays up to 2 seconds of sound, so the host's window would lag while a knob moves.
+// Checks changed presets on its own thread. That plays up to 2 seconds of sound, which would make the host's window lag otherwise.
 class ChangeChecker
 {
 public:

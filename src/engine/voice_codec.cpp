@@ -68,7 +68,7 @@ bool try_stream(VoiceStream &stream, std::size_t packet_frames)
 class VoiceCodecs::CeltStream final : public VoiceStream
 {
 public:
-    CeltStream(const Celt &celt, const CELTMode *mode, const std::size_t &byte_count) :
+    CeltStream(const Celt &celt, CELTMode *mode, const std::size_t &byte_count) :
         m_celt{celt}, m_mode{mode}, m_byte_count{byte_count}, m_encoder{celt.encoder_create_custom(mode, 1, nullptr)},
         m_decoder{celt.decoder_create_custom(mode, 1, nullptr)}
     {}
@@ -104,7 +104,7 @@ public:
 
 private:
     const Celt        &m_celt;
-    const CELTMode    *m_mode{};
+    CELTMode          *m_mode{};
     const std::size_t &m_byte_count;
     CELTEncoder       *m_encoder{};
     CELTDecoder       *m_decoder{};
@@ -165,7 +165,9 @@ std::unique_ptr<VoiceStream> VoiceCodecs::make_celt(std::size_t packet_frames, c
 
 std::unique_ptr<VoiceStream> VoiceCodecs::make_speex(std::int32_t quality) const
 {
-    return std::make_unique<SpeexStream>((IVoiceCodec *)m_create_interface(SPEEX_NAME, nullptr), quality);
+    auto *codec = (IVoiceCodec *)m_create_interface(SPEEX_NAME, nullptr);
+
+    return codec != nullptr ? std::make_unique<SpeexStream>(codec, quality) : nullptr;
 }
 
 std::expected<void, std::string> VoiceCodecs::load_celt()
@@ -248,9 +250,15 @@ std::expected<void, std::string> VoiceCodecs::load_speex()
 
     auto test = [this]
     {
-        return m_create_interface(SPEEX_NAME, nullptr) != nullptr
-            && try_stream(*make_speex(1), SPEEX_FRAMES)
-            && try_stream(*make_speex(5), SPEEX_FRAMES);
+        return std::ranges::all_of(
+            std::array{1, 5},
+            [this](std::int32_t quality)
+            {
+                auto stream = make_speex(quality);
+
+                return stream != nullptr && try_stream(*stream, SPEEX_FRAMES);
+            }
+        );
     };
     if (!run_guarded(test))
     {

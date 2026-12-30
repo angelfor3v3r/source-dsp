@@ -1,4 +1,4 @@
-CPMAddPackage(URI "gh:zyantific/zydis#4dccded0896c210b605fad30e14548870aa27ff3" # master (12-15-2026)
+CPMAddPackage(URI "gh:zyantific/zydis#4dccded0896c210b605fad30e14548870aa27ff3" # master, 2026-12-15
     OPTIONS
     "ZYDIS_FEATURE_ENCODER OFF"
     "ZYDIS_BUILD_EXAMPLES OFF"
@@ -43,7 +43,8 @@ CPMAddPackage(URI "gh:steinbergmedia/vst3sdk#3cdf9ca5d1f5b1b21e0a86832aa4abe5560
     GIT_SUBMODULES_RECURSE FALSE
     DOWNLOAD_ONLY YES)
 
-# The VST3 SDK gives every Windows compiler MSVC flags, even when it isn't MSVC.
+# The VST3 SDK gives every Windows compiler MSVC flags, even when it isn't MSVC. The patch fixes that and leaves out VSTGUI's standalone library, which
+# we don't use.
 find_package(Git REQUIRED)
 set(VST3SDK_PATCH "${CMAKE_CURRENT_LIST_DIR}/patches/vst3sdk-clang-gnu.patch")
 execute_process(

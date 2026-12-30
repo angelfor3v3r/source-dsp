@@ -63,13 +63,13 @@ struct FunctionPart
 // Turns a decorated name into the C++ one, such as `class Queue<int>`.
 auto undecorate(std::string_view decorated) noexcept
 {
-    // Only `std::type_info::name` can do this, so this makes a `std::type_info` of its own. In memory, that's a `TypeDescriptor`: two pointers, which
-    // can be null here, and then the characters of the decorated name. Those are in the struct itself, so its size depends on the name.
+    // Only `std::type_info::name` can do this, so this makes a `std::type_info` of its own. In memory, that's a `TypeDescriptor`, which has two
+    // pointers that can be null here, and then the characters of the decorated name.
     //
     // `name` saves its text in `spare`. The game's own `std::type_info` would still have that after the plugin unloads, so this leaves it alone.
     std::vector<char> descriptor(offsetof(TypeDescriptor, name));
     descriptor.append_range(decorated);
-    descriptor.push_back('\0');
+    descriptor.emplace_back('\0');
 
     auto *name = ((std::type_info *)descriptor.data())->name();
 
@@ -261,7 +261,7 @@ bool is_instruction_end(const Decoder &decoder, std::span<std::byte> code, std::
     {
         auto bytes       = code.subspan(position - i);
         auto instruction = decoder.decode(bytes);
-        if (instruction && is_match(*instruction, bytes.data()))
+        if (instruction && is_match(instruction.value(), bytes.data()))
         {
             return true;
         }
@@ -567,7 +567,7 @@ auto PeImage<Headers>::find_all_vtables() -> std::span<Vtable>
 {
     if (m_vtables)
     {
-        return *m_vtables;
+        return m_vtables.value();
     }
 
     using Locator   = _s_RTTICompleteObjectLocator;
@@ -658,7 +658,7 @@ auto PeImage<Headers>::find_all_vtables() -> std::span<Vtable>
         }
     }
 
-    return *m_vtables;
+    return m_vtables.value();
 }
 
 template <class Headers>
@@ -823,8 +823,12 @@ std::optional<Image32> Image32::load(std::string_view file)
 std::optional<std::uint32_t> Image32::to_address(std::uint32_t pointer) const noexcept
 {
     auto base = headers()->OptionalHeader.ImageBase;
+    if (pointer < base || pointer - base >= m_data.size())
+    {
+        return {};
+    }
 
-    return pointer >= base && pointer - base < m_data.size() ? std::optional{pointer - base} : std::nullopt;
+    return pointer - base;
 }
 
 std::vector<std::uint32_t> Image32::find_pointers(std::uint32_t address) const

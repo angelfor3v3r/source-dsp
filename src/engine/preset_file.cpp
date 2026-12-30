@@ -24,12 +24,16 @@ namespace
 {
 
 // Returns nothing unless the whole word is a number.
-auto read_number(std::string_view word) noexcept
+std::optional<float> read_number(std::string_view word) noexcept
 {
     float number{};
     auto  result = std::from_chars(word.data(), word.data() + word.size(), number);
+    if (result.ec != std::errc{} || result.ptr != word.data() + word.size())
+    {
+        return {};
+    }
 
-    return result.ec == std::errc{} && result.ptr == word.data() + word.size() ? std::optional{number} : std::nullopt;
+    return number;
 }
 
 } // namespace
@@ -217,9 +221,9 @@ std::uint64_t fingerprint(const FilePreset &preset)
             continue;
         }
 
-        text += text.empty() ? "" : " ";
-
-        if (auto number = read_number(word))
+        text        += text.empty() ? "" : " ";
+        auto number  = read_number(word);
+        if (number)
         {
             text += std::format("{:08x}", std::bit_cast<std::uint32_t>(number.value()));
 

@@ -1,3 +1,4 @@
+#include "directory_test.hpp"
 #include "utility.hpp"
 
 #include <gtest/gtest.h>
@@ -6,8 +7,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
-#include <fstream>
-#include <ios>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -24,27 +23,17 @@ using namespace std::string_view_literals;
 namespace
 {
 
-class ReadFileTest : public testing::Test
+class ReadFileTest : public DirectoryTest
 {
 protected:
     void SetUp() override
     {
-        // Every test runs in its own process, and they can run at the same time.
-        m_directory =
-            std::filesystem::temp_directory_path() / "source-dsp-read-file-test" / testing::UnitTest::GetInstance()->current_test_info()->name();
-        std::filesystem::create_directories(m_directory);
+        DirectoryTest::SetUp();
         m_path = m_directory / "file.bin";
     }
 
-    void TearDown() override
-    {
-        std::error_code error{};
-        std::filesystem::remove_all(m_directory, error);
-    }
+    void write(std::string_view contents) const { EXPECT_TRUE(write_file(m_path, contents)); }
 
-    void write(std::string_view contents) const { std::ofstream{m_path, std::ios::binary}.write(contents.data(), (std::streamsize)contents.size()); }
-
-    std::filesystem::path m_directory{};
     std::filesystem::path m_path{};
 };
 
@@ -86,7 +75,7 @@ TEST(TextTest, ReplacesWhatIsNotValid)
     EXPECT_EQ(convert_text<std::string>(half), "a\uFFFDb");
     EXPECT_EQ(convert_text<std::u32string>(half), U"a\uFFFDb");
 
-    // Past the last character that exists, and long enough that the sound parts around it are converted in blocks.
+    // Past the last character that exists, and long enough that the valid parts around it are converted in blocks.
     std::u32string big(200, U'\u65E5');
     big[100] = 0x110000;
     std::u16string expected(200, u'\u65E5');

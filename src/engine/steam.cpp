@@ -2,6 +2,8 @@
 
 #include "utility.hpp"
 
+#include <vdf_parser.hpp>
+
 #include <charconv>
 #include <cstddef>
 #include <cstdint>
@@ -15,7 +17,6 @@
 #include <string_view>
 #include <system_error>
 #include <utility>
-#include <vdf_parser.hpp>
 #include <vector>
 #include <Windows.h>
 

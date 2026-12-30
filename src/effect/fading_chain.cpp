@@ -32,28 +32,27 @@ void FadingChain::restart_random(std::uint32_t seed)
     }
 }
 
-void FadingChain::process(Block &block)
+void FadingChain::process(Block &block, const Block &input)
 {
+    auto run = [&](const ChainPointer &chain, Block &output)
+    {
+        if (chain != nullptr)
+        {
+            output = input;
+            chain->process(output);
+        }
+    };
+
     if (!m_is_fading)
     {
-        if (m_chain != nullptr)
-        {
-            m_chain->process(block);
-        }
+        run(m_chain, block);
 
         return;
     }
 
     auto previous = block;
-    if (m_previous_chain != nullptr)
-    {
-        m_previous_chain->process(previous);
-    }
-
-    if (m_chain != nullptr)
-    {
-        m_chain->process(block);
-    }
+    run(m_previous_chain, previous);
+    run(m_chain, block);
 
     cross_fade(previous, block, m_faded_blocks);
     ++m_faded_blocks;

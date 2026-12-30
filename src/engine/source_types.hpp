@@ -62,18 +62,24 @@ static_assert(sizeof(PresetEntry) == 672);
 // The engine's slots, and the parts of a playing effect that hold its sound. These have our own names.
 struct DspSlot
 {
-    std::uint8_t                 m_pad_00[4]{}; // 0
-    std::int32_t                 channel_count{};
-    std::array<PresetEntry *, 5> presets{};       // One for each channel.
-    std::uint8_t                 m_pad_01[112]{}; // 48
+    std::uint8_t m_pad_00[4]{}; // 0
+    std::int32_t channel_count{};
+
+    // One for each channel.
+    std::array<PresetEntry *, 5> presets{};
+
+    std::uint8_t m_pad_01[112]{}; // 48
 };
 
 static_assert(sizeof(DspSlot) == 160);
 
 struct FilterState
 {
-    std::uint8_t                 m_pad_00[60]{}; // 0
-    std::int32_t                 feedback{};     // 4096 is 1.
+    std::uint8_t m_pad_00[60]{}; // 0
+
+    // 4096 is 1.
+    std::int32_t feedback{};
+
     std::uint8_t                 m_pad_01[44]{}; // 64
     std::array<std::int32_t, 13> samples{};
     std::uint8_t                 m_pad_02[16]{}; // 160
@@ -110,7 +116,7 @@ struct PitchState
     std::int32_t *output{};
     std::int32_t  input_length{};
     std::int32_t  output_length{};
-    std::uint8_t  m_pad_30[12]{}; // 48
+    std::uint8_t  m_pad_01[12]{}; // 48
     std::int32_t  input_position{};
 
     // How many samples of `output` it plays for each one of the input, times `ONE`.
@@ -119,12 +125,62 @@ struct PitchState
     // `output_position` is a whole number, and this is the rest of it, times `ONE`.
     std::int32_t output_fraction{};
     std::int32_t output_position{};
-    std::uint8_t m_pad_4c[20]{}; // 76
+    std::uint8_t m_pad_02[20]{}; // 76
 
     static constexpr std::int64_t ONE = 1 << 20;
 };
 
 static_assert(sizeof(PitchState) == 96 && offsetof(PitchState, input_position) == 60 && offsetof(PitchState, output_position) == 72);
+
+struct ModulatedDelayState
+{
+    std::uint8_t m_pad_00[8]{}; // 0
+    DelayLine   *line{};
+};
+
+static_assert(sizeof(ModulatedDelayState) == 16);
+
+struct ChorusState
+{
+    std::uint8_t         m_pad_00[8]{}; // 0
+    ModulatedDelayState *delay{};
+};
+
+static_assert(sizeof(ChorusState) == 16);
+
+struct ReverbState
+{
+    std::uint8_t                m_pad_00[24]{}; // 0
+    std::array<DelayLine *, 12> lines{};
+};
+
+static_assert(sizeof(ReverbState) == 120);
+
+// The most delay lines that an effect has, which is a diffusor's.
+constexpr std::size_t MAX_DELAY_LINES = 16;
+
+struct DiffusorState
+{
+    std::uint8_t                             m_pad_00[72]{}; // 0
+    std::array<DelayLine *, MAX_DELAY_LINES> lines{};
+};
+
+static_assert(offsetof(DiffusorState, lines) == 72);
+
+// An oscillator plays a table with one turn of its wave. Every wave has a table of the same length.
+struct OscillatorState
+{
+    std::uint8_t  m_pad_00[8]{}; // 0
+    std::int32_t *wave{};
+    std::uint8_t  m_pad_01[12]{}; // 16
+
+    // `position` is a whole number, and this is the rest of it.
+    std::int32_t fraction{};
+    std::int32_t position{};
+    std::int32_t length{};
+};
+
+static_assert(sizeof(OscillatorState) == 40 && offsetof(OscillatorState, position) == 32);
 
 // The start of a `CUtlBuffer`, which holds a file.
 struct CUtlMemory

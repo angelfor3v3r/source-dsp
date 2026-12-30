@@ -108,6 +108,7 @@ private:
 
     CUtlBuffer_ConstructorFn m_create_buffer{};
     LoadKV3Fn                m_load{};
+    LoadKV3FromJSONFn        m_load_json{};
     SaveKV3AsJSONFn          m_save{};
     CUtlString_PurgeFn       m_free_text{};
 };

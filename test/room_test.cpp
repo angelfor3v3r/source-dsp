@@ -337,7 +337,7 @@ TEST_F(RoomTest, AddsEffectsThatARoomDoesNotUse)
 
             auto &values = changed.values;
             EXPECT_EQ(clean_values(preset.effects, values), values);
-            EXPECT_TRUE(checker.works(*m_catalog, slot, values));
+            EXPECT_EQ(checker.check(*m_catalog, slot, values), PresetCheck::Works);
             EXPECT_FALSE(std::ranges::equal(play(values), original, {}, &StereoSample::left, &StereoSample::left));
         }
     }
@@ -370,7 +370,7 @@ TEST_F(RoomTest, SurvivesTheHighestAndLowestValues)
             }
 
             EXPECT_EQ(clean_values(preset, values), values);
-            EXPECT_TRUE(checker.works(*m_catalog, slot, values));
+            EXPECT_EQ(checker.check(*m_catalog, slot, values), PresetCheck::Works);
         }
     }
 }

@@ -109,6 +109,12 @@ cmake --build --preset windows-x64-release
 
 The VST3 ends up in `build/windows-x64-release/VST3/Release`, and the CLAP in `build/windows-x64-release/CLAP`. If you only want the VST3, add `-DSOURCE_DSP_BUILD_CLAP=OFF` to the first command.
 
+This also builds the tests. The ones that need a game you don't have are skipped.
+
+```powershell
+ctest --test-dir build/windows-x64-release --output-on-failure
+```
+
 To build them and copy both to the system folders (this asks for admin rights):
 
 ```powershell

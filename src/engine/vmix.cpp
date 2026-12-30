@@ -1,12 +1,15 @@
 #include "vmix.hpp"
 
 #include "active_random.hpp"
+#include "decoder.hpp"
 #include "engine.hpp"
 #include "graph_file.hpp"
 #include "library.hpp"
 #include "pe_image.hpp"
 #include "source2_types.hpp"
 #include "utility.hpp"
+
+#include <Zydis/Zydis.h>
 
 #include <algorithm>
 #include <array>
@@ -58,7 +61,7 @@ bool is_number(std::string_view setting)
 }
 
 // Whether the effects run one after another, without branches.
-auto is_chain(const Graph &graph) noexcept
+bool is_chain(const Graph &graph) noexcept
 {
     std::size_t effect_count{};
     std::size_t buffer{};
@@ -228,8 +231,9 @@ void MixChain::run_effect(const MixStep &step, std::int32_t channel_count)
         return;
     }
 
-    // The game uses the same samples for the input and the output, and some effects need that.
     auto dry = output;
+
+    // The game uses the same samples for the input and the output, and some effects need that.
     get_virtual<ProcessFn>(object, PROCESS_INDEX)(object, is_generator ? nullptr : output.data(), output.data(), channel_count);
     if (mix < 1.0f)
     {
@@ -292,7 +296,14 @@ std::expected<std::shared_ptr<VMix>, std::string> VMix::load(const std::filesyst
         }
     }
 
-    mix->find_convolver(image);
+    // Without this, only presets with recordings don't work.
+    auto find_convolver = [&]
+    {
+        mix->find_convolver(image);
+
+        return true;
+    };
+    run_guarded(find_convolver);
 
     return mix;
 }
@@ -306,13 +317,25 @@ void VMix::find_convolver(Image64 &image)
         return;
     }
 
-    // This function gets the convolver first, and its offset comes right after these bytes.
-    constexpr auto GET_CONVOLVER = std::to_array<std::uint8_t>({0x48, 0x8B, 0x81});
+    // This function gets the convolver from the effect first.
+    Decoder   decoder{Architecture::X64};
+    std::span tail_frames{(std::byte *)vtable[TAIL_FRAMES_INDEX], ZYDIS_MAX_INSTRUCTION_LENGTH};
+    auto      get_convolver = decoder.decode(tail_frames);
+    if (!get_convolver)
+    {
+        return;
+    }
 
-    auto         *code = (std::uint8_t *)vtable[TAIL_FRAMES_INDEX];
-    std::uint32_t offset{};
-    std::memcpy(&offset, code + GET_CONVOLVER.size(), sizeof(offset));
-    if (!std::ranges::equal(GET_CONVOLVER, std::span{code, GET_CONVOLVER.size()}))
+    auto  operands = decoder.decode_operands(get_convolver.value());
+    auto &source   = operands[1];
+    if (get_convolver->info.mnemonic != ZYDIS_MNEMONIC_MOV
+        || operands[0].type != ZYDIS_OPERAND_TYPE_REGISTER
+        || operands[0].size != 64
+        || source.type != ZYDIS_OPERAND_TYPE_MEMORY
+        || source.mem.base != ZYDIS_REGISTER_RCX
+        || source.mem.index != ZYDIS_REGISTER_NONE
+        // That's the vtable, so it'd be another function.
+        || source.mem.disp.value == 0)
     {
         return;
     }
@@ -326,20 +349,53 @@ void VMix::find_convolver(Image64 &image)
         return;
     }
 
-    // Before the message, it stores how many blocks the effect keeps playing without any sound. The offset of that comes right after these bytes.
-    constexpr auto SET_TAIL_BLOCKS = std::to_array<std::uint8_t>({0xC1, 0xF8, 0x09, 0x89, 0x43});
-
-    auto     *start    = find_function_start(uses.front());
-    std::span function = {(std::uint8_t *)start, (std::uint8_t *)uses.front()};
-    auto      set_tail = std::ranges::search(function, SET_TAIL_BLOCKS);
-    if (set_tail.empty())
+    // Before the message, it divides the length by 512 and stores that in the effect. It's how many blocks it keeps playing without any sound.
+    auto *start = find_function_start(uses.front());
+    if (start == nullptr)
     {
         return;
     }
 
-    auto  references = decode_references(start);
-    auto  message    = std::ranges::find_first_of(references, image.find_strings(LOADED_MESSAGE), {}, &Reference::target);
-    auto *load       = (std::byte *)nullptr;
+    std::optional<std::int64_t> tail_blocks_offset{};
+    auto                        block_count = ZYDIS_REGISTER_NONE;
+    auto                        visit       = [&](auto &&instruction)
+    {
+        constexpr std::uint64_t BLOCK_SHIFT = 9;
+        auto                    used        = decoder.decode_operands(instruction);
+        auto                   &target      = used[0];
+        bool                    is_register = target.type == ZYDIS_OPERAND_TYPE_REGISTER;
+        if (instruction.info.mnemonic == ZYDIS_MNEMONIC_SAR
+            && is_register
+            && used[1].type == ZYDIS_OPERAND_TYPE_IMMEDIATE
+            && used[1].imm.value.u == BLOCK_SHIFT)
+        {
+            block_count = target.reg.value;
+        }
+        else if (instruction.info.mnemonic == ZYDIS_MNEMONIC_CALL
+                 || (is_register && target.reg.value == block_count && (target.actions & ZYDIS_OPERAND_ACTION_MASK_WRITE) != 0))
+        {
+            block_count = ZYDIS_REGISTER_NONE;
+        }
+        else if (instruction.info.mnemonic == ZYDIS_MNEMONIC_MOV
+                 && target.type == ZYDIS_OPERAND_TYPE_MEMORY
+                 && target.mem.base != ZYDIS_REGISTER_RSP
+                 && block_count != ZYDIS_REGISTER_NONE
+                 && used[1].type == ZYDIS_OPERAND_TYPE_REGISTER
+                 && used[1].reg.value == block_count)
+        {
+            tail_blocks_offset = target.mem.disp.value;
+        }
+
+        return !tail_blocks_offset;
+    };
+    if (!decoder.for_each({start, uses.front()}, visit) || !tail_blocks_offset)
+    {
+        return;
+    }
+
+    auto       references = decode_references(start);
+    auto       message    = std::ranges::find_first_of(references, image.find_strings(LOADED_MESSAGE), {}, &Reference::target);
+    std::byte *load{};
     for (auto &&reference : std::ranges::subrange{references.begin(), message})
     {
         load = reference.kind == ReferenceKind::Call ? reference.target : load;
@@ -348,8 +404,8 @@ void VMix::find_convolver(Image64 &image)
     if (message != references.end())
     {
         m_load_recording     = (LoadRecordingFn)load;
-        m_convolver_offset   = offset;
-        m_tail_blocks_offset = *set_tail.end();
+        m_convolver_offset   = source.mem.disp.value;
+        m_tail_blocks_offset = tail_blocks_offset.value();
         m_factory_vtable     = factory_vtable;
     }
 }
@@ -436,8 +492,12 @@ std::optional<std::size_t> VMix::find_offset(const SchemaClass *info, std::strin
 
         // The equalizer's filters keep most of their settings in the class that all filters share.
         auto inner = find_offset(class_info, inner_name).or_else([&] { return find_offset(find_class("VMixFilterDesc_t"), inner_name); });
+        if (!inner)
+        {
+            return {};
+        }
 
-        return inner ? std::optional{(std::size_t)field.offset + start + inner.value()} : std::nullopt;
+        return (std::size_t)field.offset + start + inner.value();
     }
 
     return {};
@@ -445,6 +505,12 @@ std::optional<std::size_t> VMix::find_offset(const SchemaClass *info, std::strin
 
 std::optional<std::uint8_t> VMix::find_choice(std::string_view name)
 {
+    // Every zero in the DLL would match.
+    if (name.empty())
+    {
+        return {};
+    }
+
     auto known = m_choices.find(name);
     if (known != m_choices.end())
     {
@@ -591,7 +657,7 @@ std::unique_ptr<MixChain> VMix::create(const MixGraph &graph, const PresetValues
         }
 
         SoundFormat                  format{.channel_count = channel_count};
-        CSoundsystemProcessorFactory factory{m_factory_vtable};
+        CSoundsystemProcessorFactory factory{.vtable = m_factory_vtable};
 
         return ((CreateProcessorFn)found.vtable[CREATE_PROCESSOR_INDEX])(object.data(), &factory, &format);
     };

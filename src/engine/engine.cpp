@@ -49,9 +49,6 @@ constexpr std::size_t OSCILLATOR_VOLUME = 3;
 
 static_assert(PresetEntry::PROCESSOR_COUNT <= MAX_PROCESSOR_COUNT);
 
-// The most delay lines that an effect has, which is a diffusor's.
-constexpr std::size_t MAX_DELAY_LINES = 16;
-
 // How much memory a console variable takes up.
 constexpr std::size_t CONSOLE_VARIABLE_SIZE = 0x90;
 
@@ -293,14 +290,10 @@ std::optional<DspAddresses> find_dsp(const Image64 &image)
 auto find_delay_lines(const ProcessorEntry &processor) noexcept
 {
     std::array<DelayLine *, MAX_DELAY_LINES> lines{};
-    auto pointer_at = [](std::byte *state, std::size_t offset) noexcept { return state == nullptr ? nullptr : *(std::byte **)(state + offset); };
-    auto copy_lines = [&](std::size_t offset, std::size_t count) noexcept
+    if (processor.state == nullptr)
     {
-        for (std::size_t i{}; i < count; ++i)
-        {
-            lines[i] = (DelayLine *)pointer_at(processor.state, offset + i * sizeof(void *));
-        }
-    };
+        return lines;
+    }
 
     switch ((ProcessorType)processor.type)
     {
@@ -313,7 +306,7 @@ auto find_delay_lines(const ProcessorEntry &processor) noexcept
 
     case ProcessorType::Reverb:
     {
-        copy_lines(24, 12);
+        std::ranges::copy(((ReverbState *)processor.state)->lines, lines.begin());
 
         break;
     }
@@ -321,28 +314,29 @@ auto find_delay_lines(const ProcessorEntry &processor) noexcept
     // This one has a modulated delay inside of it.
     case ProcessorType::Chorus:
     {
-        lines[0] = (DelayLine *)pointer_at(pointer_at(processor.state, 8), 8);
+        auto *delay = ((ChorusState *)processor.state)->delay;
+        lines[0]    = delay != nullptr ? delay->line : nullptr;
 
         break;
     }
 
     case ProcessorType::Pitch:
     {
-        copy_lines(8, 2);
+        std::ranges::copy(((PitchState *)processor.state)->lines, lines.begin());
 
         break;
     }
 
     case ProcessorType::ModulatedDelay:
     {
-        copy_lines(8, 1);
+        lines[0] = ((ModulatedDelayState *)processor.state)->line;
 
         break;
     }
 
     case ProcessorType::Diffusor:
     {
-        copy_lines(72, MAX_DELAY_LINES);
+        lines = ((DiffusorState *)processor.state)->lines;
 
         break;
     }
@@ -392,6 +386,17 @@ bool is_known_processor(const ProcessorEntry &processor) noexcept
         }
 
         break;
+    }
+
+    case ProcessorType::Oscillator:
+    {
+        auto *oscillator = (OscillatorState *)processor.state;
+
+        return oscillator != nullptr
+            && oscillator->wave != nullptr
+            && oscillator->length > 0
+            && oscillator->position >= 0
+            && oscillator->position < oscillator->length;
     }
 
     case ProcessorType::Filter: return processor.state != nullptr;
@@ -554,6 +559,11 @@ void copy_delay_line(const DelayLine &from, DelayLine &to, float volume, bool is
 // Goes on where the old one was. Its new speed starts with the next copy it makes.
 void copy_pitch(const PitchState &from, PitchState &to, float volume) noexcept
 {
+    if (from.output_length <= 0 || to.output_length <= 0)
+    {
+        return;
+    }
+
     // The newest input comes right before the position.
     auto count = std::min(from.input_position, to.input_length - 1);
     for (std::int32_t i{}; i < count; ++i)
@@ -573,7 +583,7 @@ void copy_pitch(const PitchState &from, PitchState &to, float volume) noexcept
 
     auto output_place  = (std::int64_t)count * to.speed;
     to.input_position  = count;
-    to.output_position = (std::int32_t)(output_place / PitchState::ONE);
+    to.output_position = std::min((std::int32_t)(output_place / PitchState::ONE), to.output_length - 1);
     to.output_fraction = (std::int32_t)(output_place % PitchState::ONE);
 }
 
@@ -684,22 +694,34 @@ std::expected<void, std::string> Engine::initialize(const std::filesystem::path 
         return std::unexpected{std::format("The engine read {} of {} presets.", m_preset_count, expected_count)};
     }
 
-    m_slots        = (DspSlot *)addresses->slots;
-    m_preset_table = *(PresetEntry **)addresses->preset_table;
-    std::span entries{m_preset_table, (std::size_t)m_preset_count};
-    if (!std::ranges::all_of(
+    m_slots            = (DspSlot *)addresses->slots;
+    m_preset_table     = *(PresetEntry **)addresses->preset_table;
+    auto prepare_table = [&]
+    {
+        std::span entries{m_preset_table, (std::size_t)m_preset_count};
+        bool      is_known = std::ranges::all_of(
             entries,
             [](auto &&entry)
             { return entry.is_used == 1 && entry.processor_count >= 1 && entry.processor_count <= (std::int32_t)PresetEntry::PROCESSOR_COUNT; }
-        ))
+        );
+        if (!is_known)
+        {
+            return false;
+        }
+
+        // In the game, some presets switch back to the previous one after a second or so. Here they stay until another one is picked.
+        for (auto &&entry : entries)
+        {
+            entry.duration = 0.0f;
+        }
+
+        return true;
+    };
+
+    // An unknown engine could have anything in place of the table's address.
+    if (!run_guarded(prepare_table))
     {
         return std::unexpected{"This plugin doesn't know how this `engine.dll` stores presets."};
-    }
-
-    // In the game, some presets switch back to the previous one after a second or so. Here they stay until another one is picked.
-    for (auto &&entry : entries)
-    {
-        entry.duration = 0.0f;
     }
 
     return {};
@@ -724,14 +746,15 @@ bool EnginePreset::can_add(ProcessorType type) const noexcept
     return has_room && find_addition(type) != nullptr && !(is_one_of_each && std::ranges::contains(types, type));
 }
 
-std::optional<std::size_t> EnginePreset::add(ProcessorType type) noexcept
+std::optional<std::size_t> EnginePreset::add(ProcessorType type, std::size_t wanted_place) noexcept
 {
     if (!can_add(type))
     {
         return {};
     }
 
-    auto place               = (std::size_t)(std::ranges::find(types, ProcessorType::None) - types.begin());
+    bool is_free             = wanted_place < limit && types[wanted_place] == ProcessorType::None;
+    auto place               = is_free ? wanted_place : (std::size_t)(std::ranges::find(types, ProcessorType::None) - types.begin());
     types[place]             = type;
     values.added[place]      = type;
     values.processors[place] = find_addition(type)->values;
@@ -909,6 +932,7 @@ bool Engine::knows_slots()
             if (slot == NO_SLOT)
             {
                 is_known = false;
+
                 break;
             }
 
@@ -954,19 +978,25 @@ bool Engine::copy_sound(std::int32_t old_slot, std::int32_t new_slot, const Proc
 
     auto &from       = m_slots[old_slot];
     auto &to         = m_slots[new_slot];
-    auto  has_echoes = [](const ProcessorEntry &processor) noexcept
+    auto *playing    = from.presets[0];
+    auto  has_echoes = [&](const ProcessorEntry &processor) noexcept
     {
         auto type = (ProcessorType)processor.type;
 
+        // An oscillator has no sound to replay, but it would start its wave over.
+        if (type == ProcessorType::Oscillator && playing->processor_count == 1)
+        {
+            return true;
+        }
+
         return type != ProcessorType::Diffusor && type != ProcessorType::Pitch && find_delay_lines(processor)[0] != nullptr;
     };
-    auto *playing = from.presets[0];
     if (playing == nullptr || std::ranges::none_of(playing->processors | std::views::take(playing->processor_count), has_echoes))
     {
         return false;
     }
 
-    bool has_copied = false;
+    bool has_copied{};
     for (std::size_t channel{}; channel < (std::size_t)std::min(from.channel_count, to.channel_count); ++channel)
     {
         auto *old_preset = from.presets[channel];
@@ -1000,6 +1030,20 @@ bool Engine::copy_sound(std::int32_t old_slot, std::int32_t new_slot, const Proc
             if ((ProcessorType)new_processor.type == ProcessorType::Pitch)
             {
                 copy_pitch(*(PitchState *)old_processor.state, *(PitchState *)new_processor.state, volume);
+
+                continue;
+            }
+
+            if ((ProcessorType)new_processor.type == ProcessorType::Oscillator)
+            {
+                auto *old_oscillator = (OscillatorState *)old_processor.state;
+                auto *new_oscillator = (OscillatorState *)new_processor.state;
+                if (old_oscillator->length == new_oscillator->length)
+                {
+                    new_oscillator->fraction = old_oscillator->fraction;
+                    new_oscillator->position = old_oscillator->position;
+                    has_copied               = true;
+                }
 
                 continue;
             }

@@ -129,13 +129,16 @@ constexpr auto PRESET_MESSAGE          = "Preset";
 constexpr auto PRESET_SLOT_ATTRIBUTE   = "Slot";
 constexpr auto PRESET_VALUES_ATTRIBUTE = "Values";
 
+// The controller sends this once it has loaded a project. The processor answers with the values it kept, for each changed preset that doesn't play.
+constexpr auto PROJECT_MESSAGE = "Project";
+
 // The controller sends this when the editor opens or closes, so the processor only sends its sound while something shows it.
 constexpr auto DISPLAY_MESSAGE = "Display";
 
 // Plays the chosen preset with its own values, and keeps the changed ones.
 constexpr auto COMPARE_MESSAGE = "Compare";
 
-// Both of these turn something on or off.
+// Whether `DISPLAY_MESSAGE` or `COMPARE_MESSAGE` turns something on or off.
 constexpr auto ON_ATTRIBUTE = "On";
 
 // Tells the controller how long the plugin took to load.
@@ -281,7 +284,7 @@ struct PresetChange
 std::optional<PresetChange> read_preset_message(Steinberg::Vst::IMessage *message);
 void                        write_preset_message(Steinberg::Vst::IMessage *message, const PresetChange &change);
 
-// What a preset file holds: which of the game's presets it's based on, and the changed values.
+// What a preset file holds, which is the game's preset that it's based on and the changed values.
 struct SavedPreset
 {
     PresetIdentity identity{};

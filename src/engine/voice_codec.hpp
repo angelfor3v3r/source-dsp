@@ -87,12 +87,14 @@ private:
         return codec == VoiceCodec::Celt ? m_celt_state : m_speex_state;
     }
 
-    // The modes stay valid until the DLL is unloaded.
-    Library           m_celt_library{};
-    Library           m_speex_library{};
-    Celt              m_celt{};
-    const CELTMode   *m_mode_22{};
-    const CELTMode   *m_mode_11{};
+    Library m_celt_library{};
+    Library m_speex_library{};
+    Celt    m_celt{};
+
+    // These stay valid until the DLL is unloaded.
+    CELTMode *m_mode_22{};
+    CELTMode *m_mode_11{};
+
     CreateInterfaceFn m_create_interface{};
 
     std::expected<void, std::string> m_celt_state{};

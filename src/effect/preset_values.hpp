@@ -43,8 +43,8 @@ std::string_view effect_name(ProcessorType type) noexcept;
 // Returns the knobs that change how this effect sounds in its preset. Some values are ignored, depending on the others.
 std::vector<PresetKnob> find_knobs(ProcessorType type, const ProcessorValues &values);
 
-// Puts every value that has a knob in its range, and the others back to the preset's own. Added effects move to the first free places, and the ones
-// that don't fit are removed.
+// Puts every value that has a knob in its range, and the others back to the preset's own. Added effects that don't fit are removed. The others keep
+// their places if the preset's order can change, and move up otherwise.
 PresetValues clean_values(const EnginePreset &preset, const PresetValues &values);
 
 // A preset's changed values. Projects save these, even while the preset's game is missing.
@@ -66,12 +66,21 @@ void store_edit(std::vector<PresetEdit> &edits, const CatalogPreset &preset, con
 // Cleans the changed values from a saved project. Those of missing games stay as they are.
 std::vector<PresetEdit> clean_edits(const Catalog &catalog, std::vector<PresetEdit> edits);
 
+enum class PresetCheck : std::uint8_t
+{
+    Works = 0,
+    Refused,
+
+    // The engine to try it in didn't start, so nobody knows.
+    Unavailable,
+};
+
 // Tries changed presets in its own copy of their engine, so values that crash it never get to play.
 class PresetChecker
 {
 public:
     // This is slow the first time and after a crash, so never call it on an audio thread.
-    bool works(const Catalog &catalog, std::size_t slot, const PresetValues &values);
+    PresetCheck check(const Catalog &catalog, std::size_t slot, const PresetValues &values);
 
 private:
     std::unique_ptr<Engine>      m_engine{};

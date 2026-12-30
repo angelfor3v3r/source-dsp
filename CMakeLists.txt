@@ -38,6 +38,9 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 # Link the C++ runtime statically, so nobody has to install it. This has to be set before the dependencies.
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
+# Error messages in the dependencies have the path of their source file, so this leaves the folder out.
+add_compile_options("-fmacro-prefix-map=${CMAKE_SOURCE_DIR}/=")
+
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake" "${CMAKE_CURRENT_SOURCE_DIR}/third_party/cmake")
 include(CPM)
 include(dependencies)
@@ -113,7 +116,7 @@ target_include_directories(source_dsp_engine PRIVATE "${CMAKE_CURRENT_BINARY_DIR
 set_source_files_properties(src/engine/room_process.cpp PROPERTIES OBJECT_DEPENDS "${SOURCE_DSP_GOLDSRC_HELPER}")
 # Only for its JSON reader, which is in a header.
 target_include_directories(source_dsp_engine SYSTEM PRIVATE "${vst3sdk_SOURCE_DIR}")
-target_link_libraries(source_dsp_engine PRIVATE advapi32 simdutf::simdutf vdf_parser Zydis::Zydis)
+target_link_libraries(source_dsp_engine PUBLIC Zydis::Zydis PRIVATE advapi32 simdutf::simdutf vdf_parser)
 
 add_library(source_dsp_effect STATIC
     src/effect/block.hpp
@@ -132,15 +135,15 @@ add_library(source_dsp_effect STATIC
     src/effect/fading_chain.hpp
     src/effect/fading_slot.cpp
     src/effect/fading_slot.hpp
-    src/effect/input_history.cpp
-    src/effect/input_history.hpp
     src/effect/filter.cpp
     src/effect/filter.hpp
+    src/effect/input_history.cpp
+    src/effect/input_history.hpp
     src/effect/low_rates.cpp
     src/effect/low_rates.hpp
-    src/effect/presets.hpp
     src/effect/preset_values.cpp
     src/effect/preset_values.hpp
+    src/effect/presets.hpp
     src/effect/quality.cpp
     src/effect/quality.hpp
     src/effect/rack.cpp
@@ -172,6 +175,8 @@ add_library(source_dsp_plugin STATIC
     src/plugin/history.hpp
     src/plugin/menu_theme.cpp
     src/plugin/menu_theme.hpp
+    src/plugin/parameter_types.cpp
+    src/plugin/parameter_types.hpp
     src/plugin/parameters.cpp
     src/plugin/parameters.hpp
     src/plugin/preset_list.cpp
@@ -192,7 +197,6 @@ add_library(source_dsp_plugin STATIC
 source_dsp_apply_common_config(source_dsp_plugin)
 target_link_libraries(source_dsp_plugin PUBLIC source_dsp_effect sdk vstgui_support comctl32 comdlg32 dwmapi gdi32 ole32 shell32 uxtheme)
 
-find_package(Git QUIET)
 add_custom_target(source_dsp_version
     BYPRODUCTS "${CMAKE_CURRENT_BINARY_DIR}/generated/version.hpp"
     COMMAND "${CMAKE_COMMAND}"
@@ -249,6 +253,7 @@ if (SOURCE_DSP_BUILD_TESTS)
         "${SOURCE_DSP_SCANNED_DLL}"
         src/plugin/change_checker.cpp
         src/plugin/history.cpp
+        src/plugin/parameter_types.cpp
         src/plugin/parameters.cpp
         src/plugin/processor.cpp
         src/plugin/spectrum.cpp
@@ -259,6 +264,7 @@ if (SOURCE_DSP_BUILD_TESTS)
         test/engine_test.cpp
         test/helpers.hpp
         test/history_test.cpp
+        test/parameter_types_test.cpp
         test/pe_image_test.cpp
         test/processor_test.cpp
         test/room_test.cpp
@@ -267,6 +273,7 @@ if (SOURCE_DSP_BUILD_TESTS)
         test/user_presets_test.cpp
         test/utility_test.cpp
         test/vmix_test.cpp
+        test/vpk_test.cpp
         "${vst3sdk_SOURCE_DIR}/public.sdk/source/common/memorystream.cpp"
         "${vst3sdk_SOURCE_DIR}/public.sdk/source/vst/hosting/hostclasses.cpp"
         "${vst3sdk_SOURCE_DIR}/public.sdk/source/vst/hosting/parameterchanges.cpp"
@@ -276,7 +283,7 @@ if (SOURCE_DSP_BUILD_TESTS)
         PROPERTIES COMPILE_OPTIONS -w)
     source_dsp_apply_common_config(source_dsp_tests)
     target_compile_definitions(source_dsp_tests PRIVATE SOURCE_DSP_SCANNED_DLL="${SOURCE_DSP_SCANNED_DLL}")
-    target_link_libraries(source_dsp_tests PRIVATE source_dsp_effect sdk comdlg32 ole32 psapi shell32 Zydis::Zydis GTest::gtest_main)
+    target_link_libraries(source_dsp_tests PRIVATE source_dsp_effect sdk comdlg32 ole32 psapi shell32 GTest::gtest_main)
     gtest_discover_tests(source_dsp_tests)
 
     # An outdated layout makes controls change the wrong parameter.

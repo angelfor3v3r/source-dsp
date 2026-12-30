@@ -147,8 +147,11 @@ std::filesystem::path ask_for_preset_path(void *window, const std::filesystem::p
     dialog.nMaxFile    = (DWORD)file.size();
     dialog.lpstrTitle  = L"Save preset";
     dialog.Flags       = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR | OFN_HIDEREADONLY;
+
+    // Without the dot.
     dialog.lpstrDefExt = EXTENSION + 1;
-    auto is_saved      = GetSaveFileName(&dialog);
+
+    auto is_saved = GetSaveFileName(&dialog);
     if (is_saved == FALSE && CommDlgExtendedError() == FNERR_INVALIDFILENAME)
     {
         // Windows doesn't open the dialog if it can't use the name, so this tries again without one.

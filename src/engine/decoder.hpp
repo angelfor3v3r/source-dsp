@@ -56,7 +56,7 @@ public:
             }
 
             instruction->offset = i;
-            if (!visit(*instruction))
+            if (!visit(instruction.value()))
             {
                 return {};
             }

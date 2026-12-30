@@ -8,16 +8,23 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <utility>
 
 namespace source_dsp
 {
 
 void EffectUnit::process(Block &block, const Values &values, float mix, std::optional<SlotLevels> levels)
 {
+    bool is_at_start = std::exchange(m_is_at_start, false);
+    if (is_at_start)
+    {
+        m_mix = mix;
+    }
+
     if (mix == 0.0f && m_mix == 0.0f)
     {
-        // Clear the old sound so it isn't heard when the effect is turned back on.
-        clear();
+        // Otherwise, the old sound is heard when the effect is turned back on.
+        forget();
 
         return;
     }
@@ -39,7 +46,7 @@ void EffectUnit::process(Block &block, const Values &values, float mix, std::opt
         }
         else
         {
-            m_slot.reset(preset, levels);
+            m_slot.reset(preset, levels, !is_at_start);
         }
 
         m_values = values;
@@ -62,6 +69,12 @@ void EffectUnit::process(Block &block, const Values &values, float mix, std::opt
 }
 
 void EffectUnit::clear()
+{
+    forget();
+    m_is_at_start = true;
+}
+
+void EffectUnit::forget()
 {
     if (m_has_run)
     {

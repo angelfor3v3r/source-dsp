@@ -1,4 +1,4 @@
-// These run the real engine, so they skip without Team Fortress 2.
+// These run the real engine, so they skip if neither Team Fortress 2 nor the Source SDK is installed.
 
 #include "effect/block.hpp"
 #include "effect/catalog.hpp"
@@ -29,9 +29,11 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <limits>
 #include <memory>
 #include <numbers>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string>
 #include <utility>
@@ -42,7 +44,7 @@ using namespace source_dsp;
 namespace
 {
 
-constexpr std::array SAMPLE_RATES{32000.0, 44100.0, 48000.0, 96000.0, 192000.0};
+constexpr std::array SAMPLE_RATES{32000.0, 44100.0, 44101.0, 48000.0, 96000.0, 192000.0};
 
 // Returns the loudest sample, ignoring its sign.
 auto peak(std::span<const float> audio) noexcept
@@ -73,12 +75,14 @@ class EffectTest : public testing::Test
 protected:
     void SetUp() override
     {
-        auto effect = Effect::load();
-        if (!effect)
+        auto missing = find_missing_base();
+        if (!missing.empty())
         {
-            GTEST_SKIP() << effect.error();
+            GTEST_SKIP() << missing;
         }
 
+        auto effect = Effect::load();
+        ASSERT_TRUE(effect) << effect.error();
         m_effect = std::move(effect.value());
     }
 
@@ -903,11 +907,13 @@ TEST_F(EffectTest, DriveKeepsOldEchoesAtTheirLevel)
         return peak(run(silence)[0]);
     };
 
-    auto unchanged = loudest_echo(0.0f, 0.0f);
-    for (auto &&loudest : {loudest_echo(0.0f, 36.0f), loudest_echo(36.0f, 0.0f)})
+    // Drive changes how loud an echo is to begin with, so each case has its own level to keep.
+    for (auto &&[before, after] : {std::pair{0.0f, 36.0f}, std::pair{36.0f, 0.0f}})
     {
-        EXPECT_LT(loudest, unchanged * 1.02f);
-        EXPECT_GT(loudest, unchanged * 0.9f);
+        auto unchanged = loudest_echo(before, before);
+        auto loudest   = loudest_echo(before, after);
+        EXPECT_LT(loudest, unchanged * 1.02f) << before;
+        EXPECT_GT(loudest, unchanged * 0.9f) << before;
     }
 }
 
@@ -1078,6 +1084,54 @@ TEST_F(EffectTest, KeepsOldEchoesWhenAKnobMoves)
     }
 
     EXPECT_GT(count_kept_echoes(*m_effect, slots), 0u);
+}
+
+// We found that removing an added effect cut off the echoes of the ones added after it.
+TEST_F(EffectTest, KeepsEchoesWhenAnotherEffectIsRemoved)
+{
+    std::size_t count{};
+    for (std::size_t i{}; i < PRESET_SLOT_COUNT; ++i)
+    {
+        auto &preset = m_effect->catalog()[i];
+        auto  added  = preset.effects;
+        if (!preset.is_available || preset.engine_preset == 0 || !added.can_reorder)
+        {
+            continue;
+        }
+
+        auto removed = added.add(ProcessorType::Filter);
+        auto kept    = added.add(ProcessorType::Delay);
+        if (!removed || !kept)
+        {
+            continue;
+        }
+
+        SCOPED_TRACE(m_effect->catalog().label(i));
+
+        // Turned off, it doesn't change the sound, so removing it shouldn't either.
+        auto before                    = added.values;
+        before.is_off[removed.value()] = true;
+        lengthen_delay(ProcessorType::Delay, before.processors[kept.value()]);
+
+        before                       = clean_values(preset.effects, before);
+        auto after                   = before;
+        after.added[removed.value()] = ProcessorType::None;
+        after                        = clean_values(preset.effects, after);
+
+        constexpr std::size_t WAIT_FRAMES = 3 * 44100;
+        auto expected = tail_level(*m_effect, {.preset = i, .preset_values = before}, {.preset = i, .preset_values = before}, WAIT_FRAMES);
+        if (expected < 0.001f)
+        {
+            continue;
+        }
+
+        auto level = tail_level(*m_effect, {.preset = i, .preset_values = before}, {.preset = i, .preset_values = after}, WAIT_FRAMES);
+        EXPECT_GT(level, expected * 0.7f);
+        EXPECT_LT(level, expected * 1.4f);
+        ++count;
+    }
+
+    EXPECT_GT(count, 0u);
 }
 
 TEST_F(EffectTest, ForgetsReverbWhenItIsOff)
@@ -1659,6 +1713,80 @@ TEST_F(EffectTest, PitchPlaysNewSoundWhileADelayMoves)
     EXPECT_GT(count, 0u);
 }
 
+// Every change used to start the wave over, so it hardly moved while a knob was turned.
+TEST_F(EffectTest, TremoloKeepsSwingingWhileItsRateMoves)
+{
+    EffectSettings settings{.rack = {.has_tremolo = true, .tremolo_rate = 2.0f, .tremolo_depth = 1.0f}};
+    m_effect->prepare(44100.0, settings);
+
+    constexpr std::size_t PART_FRAMES = 512;
+
+    auto change = [&](std::size_t i) noexcept
+    {
+        settings.rack.tremolo_rate = 2.0f + (float)i / 300.0f;
+        m_effect->set(settings);
+    };
+    auto  output   = play_sine(*m_effect, 300, PART_FRAMES, 1000.0, change);
+    auto  quietest = 1.0f;
+    float loudest{};
+    for (auto position = PART_FRAMES * 30; position < output.size(); position += PART_FRAMES)
+    {
+        auto level = peak(std::span{output}.subspan(position, PART_FRAMES));
+        quietest   = std::min(quietest, level);
+        loudest    = std::max(loudest, level);
+    }
+
+    EXPECT_LT(quietest, 0.02f);
+    EXPECT_GT(loudest, 0.23f);
+}
+
+// Effects used to fade in at the start of playback, so the first sound was too quiet after a stop and not changed at all in an export.
+TEST_F(EffectTest, EffectsAreThereFromTheStart)
+{
+    // The loudest sample in the first 2 ms of a sine.
+    auto play_start = [&](const EffectSettings &settings, double hertz, bool has_stopped)
+    {
+        m_effect->prepare(44100.0, settings);
+        if (has_stopped)
+        {
+            run(make_tone(22050, 22050, 0.25f, 440.0));
+            m_effect->clear();
+        }
+
+        auto output = run(make_tone(22050, 22050, 0.25f, hertz))[0];
+
+        return peak(std::span{output}.subspan((std::size_t)m_effect->latency(), 88));
+    };
+
+    for (auto &&has_stopped : {false, true})
+    {
+        EffectSettings open_filter{.rack = {.has_filter = true, .cutoff_hertz = 10000.0f}};
+        EXPECT_GT(play_start(open_filter, 1000.0, has_stopped), 0.24f) << has_stopped;
+
+        EffectSettings closed_filter{.rack = {.has_filter = true, .cutoff_hertz = 100.0f}};
+        EXPECT_LT(play_start(closed_filter, 5000.0, has_stopped), 0.02f) << has_stopped;
+
+        // With only the echoes in the mix, nothing is heard before the first one.
+        EffectSettings only_echoes{.delay = {.mode = DelayMode::Standard, .mix = 1.0f}};
+        EXPECT_EQ(play_start(only_echoes, 1000.0, has_stopped), 0.0f) << has_stopped;
+    }
+}
+
+// It used to go on holding samples from where it stopped, so the same sound came out a bit different every time.
+TEST_F(EffectTest, DelayAtALowRateRepeatsExactly)
+{
+    m_effect->prepare(44100.0, {.delay = {.mode = DelayMode::Standard, .time_milliseconds = 100.0f, .sample_rate = 4000.0f}});
+
+    auto play_after = [&](std::size_t frame_count)
+    {
+        run(make_tone(frame_count, frame_count, 0.25f, 500.0));
+        m_effect->clear();
+
+        return run(make_tone(22050, 11025, 0.25f, 700.0))[0];
+    };
+    EXPECT_TRUE(play_after(512 * 40) == play_after(512 * 43));
+}
+
 // A long delay holds a lot of sound, which shouldn't add up when it has to fit into a short one.
 TEST_F(EffectTest, ShorterReverbIsNotLouder)
 {
@@ -1862,7 +1990,33 @@ TEST_F(EffectTest, ChangesEveryRackKnobAtOnce)
 
         m_effect->set(settings);
         auto output = run(input);
-        ASSERT_TRUE(std::ranges::all_of(output[0], [](float sample) { return std::isfinite(sample); }));
+        ASSERT_TRUE(std::ranges::all_of(output | std::views::join, [](float sample) { return std::isfinite(sample); }));
+    }
+}
+
+TEST_F(EffectTest, BrokenInputOnlyLastsAsLongAsItPlays)
+{
+    // The delay would keep it forever.
+    EffectSettings settings{.delay = {.mode = DelayMode::Standard, .time_milliseconds = 50.0f, .feedback = 0.9f}};
+    auto           play = [&](float broken)
+    {
+        constexpr std::size_t FRAME_COUNT = 30000;
+
+        m_effect->prepare(44100.0, settings);
+
+        StereoAudio input{std::vector<float>(FRAME_COUNT, 0.25f), std::vector<float>(FRAME_COUNT, 0.25f)};
+        std::fill_n(input[0].begin() + 5000, 100, broken);
+
+        return run(input);
+    };
+
+    auto silent = play(0.0f);
+    EXPECT_GT(peak(silent[0]), 0.1f);
+
+    constexpr auto INFINITE = std::numeric_limits<float>::infinity();
+    for (auto &&broken : {std::numeric_limits<float>::quiet_NaN(), INFINITE, -INFINITE})
+    {
+        EXPECT_EQ(play(broken), silent) << broken;
     }
 }
 
@@ -1888,7 +2042,7 @@ TEST_F(EffectTest, SwitchesEveryPresetWithDelays)
                  }}
             );
             auto output = run(input);
-            ASSERT_TRUE(std::ranges::all_of(output[0], [](float sample) { return std::isfinite(sample); }));
+            ASSERT_TRUE(std::ranges::all_of(output | std::views::join, [](float sample) { return std::isfinite(sample); }));
         }
     }
 }

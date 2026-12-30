@@ -27,19 +27,17 @@ constexpr std::int32_t REVERB_PRESET     = 4;
 constexpr std::int32_t GATE_PRESET       = 5;
 constexpr std::int32_t LFO_PRESET        = 6;
 
-constexpr std::int32_t DISTORTION_GAIN      = 0;
-constexpr std::int32_t DISTORTION_THRESHOLD = 1;
-constexpr std::int32_t PITCH_RATIO          = 0;
-constexpr std::int32_t PITCH_SLICE          = 1;
-constexpr std::int32_t CHORUS_RATE          = 8;
-constexpr std::int32_t REVERB_LONGEST       = 0;
-constexpr std::int32_t REVERB_SHORTEST      = 1;
-constexpr std::int32_t REVERB_FEEDBACK      = 3;
-constexpr std::int32_t REVERB_CUTOFF        = 5;
-constexpr std::int32_t GATE_THRESHOLD       = 0;
-constexpr std::int32_t GATE_ATTACK          = 1;
-constexpr std::int32_t GATE_RELEASE         = 2;
-constexpr std::int32_t DIFFUSOR_SIZE        = 0;
+constexpr std::int32_t PITCH_RATIO     = 0;
+constexpr std::int32_t PITCH_SLICE     = 1;
+constexpr std::int32_t CHORUS_RATE     = 8;
+constexpr std::int32_t REVERB_LONGEST  = 0;
+constexpr std::int32_t REVERB_SHORTEST = 1;
+constexpr std::int32_t REVERB_FEEDBACK = 3;
+constexpr std::int32_t REVERB_CUTOFF   = 5;
+constexpr std::int32_t GATE_THRESHOLD  = 0;
+constexpr std::int32_t GATE_ATTACK     = 1;
+constexpr std::int32_t GATE_RELEASE    = 2;
+constexpr std::int32_t DIFFUSOR_SIZE   = 0;
 
 } // namespace
 
@@ -83,7 +81,7 @@ void Rack::process(EffectStep step, Block &block, const RackSettings &settings)
 
     case EffectStep::Distortion:
     {
-        process_distortion(block, settings);
+        m_distortion.process(block, drive_values(settings.drive_decibels), settings.has_distortion ? settings.distortion_mix : 0.0f);
 
         break;
     }
@@ -154,18 +152,6 @@ void Rack::clear()
     m_tremolo.clear();
     m_diffusor.clear();
     m_reverb.clear();
-}
-
-void Rack::process_distortion(Block &block, const RackSettings &settings)
-{
-    // The engine clips at the threshold first, so half of the drive is added back to keep the level close.
-    auto threshold = to_linear(-settings.drive_decibels);
-    auto gain      = to_linear(settings.drive_decibels / 2.0f);
-    m_distortion.process(
-        block,
-        {{{.parameter = DISTORTION_GAIN, .value = gain}, {.parameter = DISTORTION_THRESHOLD, .value = threshold}}},
-        settings.has_distortion ? settings.distortion_mix : 0.0f
-    );
 }
 
 void Rack::process_filter(Block &block, const RackSettings &settings)

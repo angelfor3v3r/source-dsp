@@ -805,6 +805,18 @@ void place_view(VSTGUI::CView *view, const VSTGUI::CRect &size)
     view->setMouseableArea(size);
 }
 
+VSTGUI::SharedPointer<VSTGUI::CVSTGUITimer> run_later(std::uint32_t milliseconds, std::function<void()> action)
+{
+    return VSTGUI::makeOwned<VSTGUI::CVSTGUITimer>(
+        [action = std::move(action)](VSTGUI::CVSTGUITimer *timer)
+        {
+            timer->stop();
+            action();
+        },
+        milliseconds
+    );
+}
+
 VSTGUI::SharedPointer<VSTGUI::CFontDesc> create_text_font()
 {
     // With its line spacing, Tahoma is 16 pixels tall at this size.

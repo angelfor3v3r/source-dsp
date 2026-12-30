@@ -3,6 +3,7 @@
 #include "block.hpp"
 #include "engine/engine.hpp"
 #include "fading_slot.hpp"
+#include "utility.hpp"
 
 #include <array>
 #include <cmath>
@@ -44,6 +45,12 @@ inline auto mix_gain(MixMode mode, float mix) noexcept
     return 1.0f / std::sqrt(mix * mix + dry * dry + 2.0f * shared * mix * dry);
 }
 
+// Clipping makes the sound quieter, so half of the drive is added back.
+inline auto drive_gain(float decibels) noexcept
+{
+    return to_linear(decibels / 2.0f);
+}
+
 // For the diffusor, which smears a sound over up to 170 ms.
 constexpr std::size_t DIFFUSOR_REPLAY_BLOCKS = 16;
 
@@ -70,13 +77,16 @@ public:
     ) : m_engine{engine}, m_slot{engine, preset, replay_blocks}, m_mix_mode{mix_mode}
     {}
 
-    // Does nothing while `mix` is 0. The mixing happens here, so changing it doesn't restart the engine's effect.
+    // Does nothing while `mix` is 0. The mixing happens here, so changing it doesn't restart the engine's effect. The first call after `clear` starts
+    // right at `mix`, and later ones fade to it.
     void process(Block &block, const Values &values, float mix, std::optional<SlotLevels> levels = {});
 
-    // Forgets the old sound.
+    // Forgets the old sound, for the start of playback.
     void clear();
 
 private:
+    void forget();
+
     Engine                   &m_engine;
     FadingSlot                m_slot;
     MixMode                   m_mix_mode{};
@@ -84,6 +94,16 @@ private:
     std::optional<SlotLevels> m_levels{};
     float                     m_mix{};
     bool                      m_has_run{};
+    bool                      m_is_at_start = true;
 };
+
+// The values of the engine's amplifier for this much drive.
+inline EffectUnit::Values drive_values(float decibels) noexcept
+{
+    constexpr std::int32_t GAIN      = 0;
+    constexpr std::int32_t THRESHOLD = 1;
+
+    return {{{.parameter = GAIN, .value = drive_gain(decibels)}, {.parameter = THRESHOLD, .value = to_linear(-decibels)}}};
+}
 
 } // namespace source_dsp

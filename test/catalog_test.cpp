@@ -35,10 +35,12 @@ protected:
     void SetUp() override
     {
         auto folder = find_steam_app(TEAM_FORTRESS_2_APP_ID);
-        if (!folder)
+        if (!folder && folder.error().is_missing)
         {
             GTEST_SKIP() << folder.error().message;
         }
+
+        ASSERT_TRUE(folder) << folder.error().message;
 
         m_bin_directory = folder.value() / "bin" / "x64";
         auto text = Vpk::open(folder.value() / "tf" / "tf2_misc_dir.vpk").and_then([](auto &&vpk) { return vpk.read("scripts/dsp_presets.txt"); });
@@ -122,6 +124,8 @@ TEST_F(CatalogTest, FollowsMovedPresets)
 {
     auto before = scan(m_presets);
     ASSERT_EQ(before.error(), "");
+
+    ASSERT_GT(m_presets.size(), 40u);
 
     auto moved = m_presets;
     moved.insert(moved.begin() + 1, FilePreset{.name = {}, .settings = NEW_SETTINGS});

@@ -15,11 +15,10 @@
 #include <expected>
 #include <filesystem>
 #include <format>
-#include <fstream>
-#include <ios>
 #include <memory>
 #include <span>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <utility>
 #include <vector>
@@ -41,7 +40,7 @@ constexpr std::uint8_t HELPER_PROGRAM[]{
 
 #pragma clang diagnostic pop
 
-// Far longer than it ever takes. After this, the helper counts as gone.
+// After this, the helper counts as gone. It usually answers in microseconds, but that took up to 100 ms on a PC with every core busy.
 constexpr DWORD REPLY_MILLISECONDS = 250;
 
 // Most replies are here long before this.
@@ -170,18 +169,11 @@ std::expected<std::shared_ptr<RoomLibrary>, std::string> RoomLibrary::load(const
     library->m_code           = code.value();
 
     // The helper loads a copy, so the game's own file stays free.
-    auto write = [](const char *extension, std::span<const char> contents) -> std::expected<TemporaryFile, std::string>
+    auto write = [](const char *extension, std::string_view contents)
     {
         TemporaryFile copy{temporary_path(extension)};
-        std::ofstream stream{copy.path(), std::ios::binary};
-        stream.write(contents.data(), (std::streamsize)contents.size());
-        stream.close();
-        if (!stream)
-        {
-            return std::unexpected{std::format("Couldn't write `{}`.", file_name(copy.path()))};
-        }
 
-        return copy;
+        return write_file(copy.path(), contents).transform([&] { return std::move(copy); });
     };
 
     auto copy = write(".dll", file.value());
@@ -209,10 +201,25 @@ std::expected<std::unique_ptr<RoomProcess>, std::string> RoomLibrary::start() co
     auto                room = std::make_unique<RoomProcess>(RoomProcess::Key{});
     SECURITY_ATTRIBUTES inherited{.nLength = sizeof(inherited), .lpSecurityDescriptor = nullptr, .bInheritHandle = TRUE};
     room->m_memory.reset(CreateFileMapping(INVALID_HANDLE_VALUE, &inherited, PAGE_READWRITE, 0, sizeof(RoomExchange), nullptr));
+    if (room->m_memory == nullptr)
+    {
+        return fail(GetLastError());
+    }
+
     room->m_request_event.reset(CreateEvent(&inherited, FALSE, FALSE, nullptr));
+    if (room->m_request_event == nullptr)
+    {
+        return fail(GetLastError());
+    }
+
     room->m_done_event.reset(CreateEvent(&inherited, FALSE, FALSE, nullptr));
+    if (room->m_done_event == nullptr)
+    {
+        return fail(GetLastError());
+    }
+
     room->m_job.reset(CreateJobObject(nullptr, nullptr));
-    if (room->m_memory == nullptr || room->m_request_event == nullptr || room->m_done_event == nullptr || room->m_job == nullptr)
+    if (room->m_job == nullptr)
     {
         return fail(GetLastError());
     }
@@ -258,7 +265,7 @@ std::expected<std::unique_ptr<RoomProcess>, std::string> RoomLibrary::start() co
     );
 
     PROCESS_INFORMATION process{};
-    auto                is_started = CreateProcess(
+    BOOL                is_started = CreateProcess(
         m_helper.path().c_str(),
         command.data(),
         nullptr,

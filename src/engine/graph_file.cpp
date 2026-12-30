@@ -75,8 +75,12 @@ std::optional<std::string_view> find_data_block(std::string_view file)
         if (file.substr(block, 4) == "DATA")
         {
             auto start = block + 4 + offset.value();
+            if (start > file.size() || size.value() > file.size() - start)
+            {
+                return {};
+            }
 
-            return start <= file.size() && size.value() <= file.size() - start ? std::optional{file.substr(start, size.value())} : std::nullopt;
+            return file.substr(start, size.value());
         }
     }
 
@@ -100,11 +104,15 @@ std::optional<JSON::Value> find(const std::optional<JSON::Value> &value, std::st
     return {};
 }
 
-auto read_number(const std::optional<JSON::Value> &value)
+std::optional<double> read_number(const std::optional<JSON::Value> &value)
 {
     auto number = value ? value->asNumber() : std::nullopt;
+    if (!number)
+    {
+        return {};
+    }
 
-    return number ? number->getDouble() : std::nullopt;
+    return number->getDouble();
 }
 
 auto read_text(const std::optional<JSON::Value> &value)
@@ -400,9 +408,14 @@ std::expected<GraphReader, std::string> GraphReader::load(const std::filesystem:
     reader.m_library       = std::move(library.value());
     reader.m_create_buffer = (CUtlBuffer_ConstructorFn)reader.m_library.find("??0CUtlBuffer@@QEAA@PEBXHW4BufferFlags_t@0@@Z");
     reader.m_load          = (LoadKV3Fn)reader.m_library.find("?LoadKV3@@YA_NPEAVKeyValues3@@PEAVCUtlString@@PEAVCUtlBuffer@@AEBUKV3ID_t@@PEBDI@Z");
+    reader.m_load_json     = (LoadKV3FromJSONFn)reader.m_library.find("?LoadKV3FromJSON@@YA_NPEAVKeyValues3@@PEAVCUtlString@@PEBD2I@Z");
     reader.m_save          = (SaveKV3AsJSONFn)reader.m_library.find("?SaveKV3AsJSON@@YA_NPEBVKeyValues3@@PEAVCUtlString@@1@Z");
     reader.m_free_text     = (CUtlString_PurgeFn)reader.m_library.find("?Purge@CUtlString@@QEAAXXZ");
-    if (reader.m_create_buffer == nullptr || reader.m_load == nullptr || reader.m_save == nullptr || reader.m_free_text == nullptr)
+    if (reader.m_create_buffer == nullptr
+        || reader.m_load == nullptr
+        || reader.m_load_json == nullptr
+        || reader.m_save == nullptr
+        || reader.m_free_text == nullptr)
     {
         return std::unexpected{"This plugin doesn't know this version of `tier0.dll`."};
     }
@@ -431,7 +444,13 @@ std::expected<std::string, std::string> GraphReader::to_json(std::string_view fi
         auto                  *output = (KeyValues3 *)values.data();
         m_create_buffer(input, data->data(), (std::int32_t)data->size(), READ_ONLY);
 
-        return m_load(output, &error, input, GENERIC_FORMAT, "", 0) && m_save(output, &error, &text) && text.m_pString != nullptr;
+        bool is_converted = m_load(output, &error, input, GENERIC_FORMAT, "", 0) && m_save(output, &error, &text) && text.m_pString != nullptr;
+
+        // The game has no function that only frees the values, but loading something else over them does.
+        m_load_json(output, &error, "null", "", 0);
+        m_free_text(&error);
+
+        return is_converted;
     };
     if (!run_guarded(convert))
     {

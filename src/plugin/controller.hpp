@@ -121,7 +121,7 @@ public:
     void didOpen(VSTGUI::VST3Editor *editor) override;
     void willClose(VSTGUI::VST3Editor *editor) override;
 
-    // The preset menu reports here for both clicks and arrow keys, and so do the theme, size and display menus and the buttons with an action.
+    // The theme, size and display menus and the buttons with an action report here. The preset menu only does for arrow keys and Ctrl+click.
     void valueChanged(VSTGUI::CControl *control) override;
 
     // Reads the user's presets again before the preset menu opens, since the files can change at any time.

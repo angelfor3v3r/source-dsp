@@ -47,7 +47,7 @@ finally {
 $arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Preset $Preset -CopyOnly"
 $copy      = Start-Process powershell.exe -Verb RunAs -WindowStyle Hidden -Wait -PassThru -ArgumentList $arguments
 if ($copy.ExitCode -ne 0) {
-    throw "Could not copy to $destination and $clapCopy. If your DAW has the plugin loaded, close it and run this again."
+    throw "Couldn't copy to $destination and $clapCopy. If your DAW has the plugin loaded, close it and run this again."
 }
 
 foreach ($file in Get-ChildItem -LiteralPath $bundle -Recurse -File -Force) {

@@ -153,7 +153,12 @@ std::optional<Vpk::Entry> Vpk::read_entry(ByteReader &tree)
 
     entry.preload = tree.read_bytes(preload_size);
 
-    return tree.is_valid() ? std::optional{entry} : std::nullopt;
+    if (!tree.is_valid())
+    {
+        return {};
+    }
+
+    return entry;
 }
 
 std::expected<std::string, std::string> Vpk::read_contents(const Entry &entry) const
@@ -173,10 +178,16 @@ std::expected<std::string, std::string> Vpk::read_contents(const Entry &entry) c
     else
     {
         // `name_dir.vpk` keeps its data in `name_000.vpk`, `name_001.vpk` and so on.
-        auto stem = m_path.stem().native();
-        stem.resize(stem.size() - std::string_view{"dir"}.size());
+        std::filesystem::path suffix{"_dir"};
+        auto                  stem = m_path.stem().native();
+        if (!stem.ends_with(suffix.native()))
+        {
+            return std::unexpected{std::format("The name of `{}` should end with `_dir`.", file_name(m_path))};
+        }
+
+        stem.resize(stem.size() - suffix.native().size());
         data_path.replace_filename(stem);
-        data_path += std::format("{:03}.vpk", entry.archive);
+        data_path += std::format("_{:03}.vpk", entry.archive);
     }
 
     auto data = read_file(data_path, data_offset, entry.size);

@@ -107,7 +107,7 @@ inline auto make_noise(std::size_t frame_count)
     for (auto &&frame : std::span{noise}.first(frame_count / 2))
     {
         constexpr std::int32_t LEVEL = 8000;
-        frame                        = {.left = random.next(-LEVEL, LEVEL), .right = random.next(-LEVEL, LEVEL)};
+        frame                        = make_noise_frame(random, LEVEL);
     }
 
     return noise;
@@ -201,6 +201,22 @@ inline auto count_kept_tails(Effect &effect, std::span<const std::size_t> slots)
     return count;
 }
 
+// Makes a delay echo for a long time.
+inline void lengthen_delay(ProcessorType type, ProcessorValues &delay)
+{
+    for (auto &&knob : find_knobs(type, delay))
+    {
+        if (knob.name == "Time")
+        {
+            delay[knob.value] = 600.0f;
+        }
+        else if (knob.name == "Feedback")
+        {
+            delay[knob.value] = 0.9f;
+        }
+    }
+}
+
 // Adds a long delay to every preset that has room for one, lets it echo for a few seconds and then moves a knob of the first effect. The echoes have
 // to go on after that. Returns how many presets it tried.
 inline auto count_kept_echoes(Effect &effect, std::span<const std::size_t> slots)
@@ -231,17 +247,7 @@ inline auto count_kept_echoes(Effect &effect, std::span<const std::size_t> slots
         auto &delay                 = before.processors[place.value()];
         before.added[place.value()] = type;
         delay                       = with_delay.values.processors[place.value()];
-        for (auto &&knob : find_knobs(type, delay))
-        {
-            if (knob.name == "Time")
-            {
-                delay[knob.value] = 600.0f;
-            }
-            else if (knob.name == "Feedback")
-            {
-                delay[knob.value] = 0.9f;
-            }
-        }
+        lengthen_delay(type, delay);
 
         before     = clean_values(effects, before);
         auto after = before;
@@ -270,6 +276,23 @@ inline auto count_kept_echoes(Effect &effect, std::span<const std::size_t> slots
     return count;
 }
 
+// Only true if the game really isn't installed. Tests fail if it is but can't be read.
+inline auto is_missing(std::uint32_t app_id)
+{
+    auto folder = find_steam_app(app_id);
+
+    return !folder && folder.error().is_missing;
+}
+
+// Returns why nothing can run, if it's only because there's no game with Source's engine. Tests skip then. If there is one but it doesn't work, they
+// have to fail, since that's how we find out that an update broke the plugin.
+inline std::string find_missing_base()
+{
+    auto directory = find_engine_directory();
+
+    return !directory && directory.error().is_missing ? directory.error().message : "";
+}
+
 // For the presets that run in another game's code, so these skip without the game.
 class GamePresetTest : public testing::Test
 {
@@ -279,16 +302,19 @@ protected:
     template <class Predicate>
     void find_slots(std::uint32_t app_id, std::string_view game, Predicate is_wanted)
     {
-        if (!find_steam_app(app_id))
+        if (is_missing(app_id))
         {
             GTEST_SKIP() << game << " isn't installed.";
         }
 
-        m_catalog = Catalog::shared();
-        if (!m_catalog->error().empty())
+        auto missing = find_missing_base();
+        if (!missing.empty())
         {
-            GTEST_SKIP() << m_catalog->error();
+            GTEST_SKIP() << missing;
         }
+
+        m_catalog = Catalog::shared();
+        ASSERT_EQ(m_catalog->error(), "");
 
         for (std::size_t i{}; i < PRESET_SLOT_COUNT; ++i)
         {

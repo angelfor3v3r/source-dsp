@@ -37,6 +37,9 @@ void set_enabled(VSTGUI::CView *view, bool is_enabled);
 // Moves and resizes a view, along with the part of it that notices the mouse.
 void place_view(VSTGUI::CView *view, const VSTGUI::CRect &size);
 
+// Calls `action` once, later. Keep the timer, since `action` never runs if it's gone by then.
+VSTGUI::SharedPointer<VSTGUI::CVSTGUITimer> run_later(std::uint32_t milliseconds, std::function<void()> action);
+
 // The font for all of the editor's text.
 VSTGUI::SharedPointer<VSTGUI::CFontDesc> create_text_font();
 

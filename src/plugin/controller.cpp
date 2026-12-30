@@ -12,6 +12,7 @@
 #include "games_page.hpp"
 #include "history.hpp"
 #include "menu_theme.hpp"
+#include "parameter_types.hpp"
 #include "parameters.hpp"
 #include "preset_list.hpp"
 #include "processor.hpp"
@@ -95,101 +96,6 @@ struct Switch
 
 namespace
 {
-
-// Shows the same values the processor uses.
-class EffectParameter final : public Vst::RangeParameter
-{
-public:
-    using RangeParameter::RangeParameter;
-
-    Vst::ParamValue PLUGIN_API toPlain(Vst::ParamValue normalized) const override { return to_plain(info.id, normalized); }
-    Vst::ParamValue PLUGIN_API toNormalized(Vst::ParamValue plain) const override { return std::clamp(to_normalized(info.id, plain), 0.0, 1.0); }
-
-    bool PLUGIN_API fromString(const Vst::TChar *string, Vst::ParamValue &normalized) const override
-    {
-        // The SDK takes text without a number too, and moves the knob.
-        auto  text = convert_text<std::string>(string);
-        char *end{};
-        auto  plain = std::strtod(text.data(), &end);
-        if (end == text.data())
-        {
-            return false;
-        }
-
-        normalized = toNormalized(std::clamp(plain, getMin(), getMax()));
-
-        return std::isfinite(normalized);
-    }
-};
-
-// Shows steps and ticks like FL Studio does, so a quarter note is `4:00`.
-class StepsParameter final : public Vst::RangeParameter
-{
-public:
-    using RangeParameter::RangeParameter;
-
-    void PLUGIN_API toString(Vst::ParamValue normalized, Vst::String128 string) const override
-    {
-        auto ticks = std::lround(toPlain(normalized));
-        copy_text(std::format("{}:{:02}", ticks / TICKS_PER_STEP, ticks % TICKS_PER_STEP), std::span{string, std::size(Vst::String128{})});
-    }
-
-    // Takes `4:24` and also plain steps, such as `4.5`.
-    bool PLUGIN_API fromString(const Vst::TChar *string, Vst::ParamValue &normalized) const override
-    {
-        auto  text = convert_text<std::string>(string);
-        char *end{};
-        auto  ticks = std::strtod(text.data(), &end) * TICKS_PER_STEP;
-        if (end == text.data())
-        {
-            return false;
-        }
-
-        if (*end == ':')
-        {
-            ticks += std::strtod(end + 1, nullptr);
-        }
-
-        normalized = toNormalized(std::clamp(ticks, getMin(), getMax()));
-
-        return std::isfinite(normalized);
-    }
-};
-
-// Shows a side instead of a sign, such as `30L`, and `C` for the center.
-class PanParameter final : public Vst::RangeParameter
-{
-public:
-    using RangeParameter::RangeParameter;
-
-    void PLUGIN_API toString(Vst::ParamValue normalized, Vst::String128 string) const override
-    {
-        auto percent = std::lround(toPlain(normalized));
-        auto text    = percent == 0 ? std::string{"C"} : std::format("{}{}", std::abs(percent), percent < 0 ? 'L' : 'R');
-        copy_text(text, std::span{string, std::size(Vst::String128{})});
-    }
-
-    // Takes `30L`, `C` and also plain numbers, such as `-30`.
-    bool PLUGIN_API fromString(const Vst::TChar *string, Vst::ParamValue &normalized) const override
-    {
-        auto  text = convert_text<std::string>(string);
-        char *end{};
-        auto  percent = std::strtod(text.data(), &end);
-        if (end == text.data() && text.find_first_of("cC") == std::string::npos)
-        {
-            return false;
-        }
-
-        if (text.find_first_of("lL") != std::string::npos)
-        {
-            percent = -std::abs(percent);
-        }
-
-        normalized = toNormalized(std::clamp(percent, getMin(), getMax()));
-
-        return std::isfinite(normalized);
-    }
-};
 
 struct Note
 {
@@ -366,7 +272,7 @@ tresult PLUGIN_API Controller::initialize(FUnknown *context)
 
     auto add_list = [this](const Vst::TChar *title, Parameter parameter, std::initializer_list<const Vst::TChar *> names)
     {
-        auto *list = new Vst::StringListParameter{title, parameter};
+        auto *list = new ListParameter{title, parameter};
         for (auto &&name : names)
         {
             list->appendString(name);
@@ -377,7 +283,7 @@ tresult PLUGIN_API Controller::initialize(FUnknown *context)
         parameters.addParameter(list);
     };
 
-    auto *presets  = new Vst::StringListParameter{STR16("Preset"), Parameter::PresetIndex};
+    auto *presets  = new ListParameter{STR16("Preset"), Parameter::PresetIndex};
     m_catalog      = Catalog::shared();
     m_voice_codecs = VoiceCodecs::shared();
     for (std::size_t i{}; i < PRESET_SLOT_COUNT; ++i)
@@ -544,6 +450,13 @@ tresult PLUGIN_API Controller::setComponentState(IBStream *stream)
     m_preset_message = std::move(message);
     update_status();
 
+    auto request = owned(allocateMessage());
+    if (request != nullptr)
+    {
+        request->setMessageID(PROJECT_MESSAGE);
+        sendMessage(request);
+    }
+
     return kResultOk;
 }
 
@@ -574,8 +487,9 @@ tresult PLUGIN_API Controller::setParamNormalized(Vst::ParamID parameter, Vst::P
     }
 
     auto old_value = getParamNormalized(parameter);
+    auto old_slot  = preset_slot();
     auto result    = EditController::setParamNormalized(parameter, value);
-    if (parameter == Parameter::PresetIndex && getParamNormalized(parameter) != old_value)
+    if (parameter == Parameter::PresetIndex && preset_slot() != old_slot)
     {
         m_preset_message.clear();
         update_status();
@@ -609,12 +523,18 @@ tresult PLUGIN_API Controller::notify(Vst::IMessage *message)
         return kResultTrue;
     }
 
-    // The processor only answers when the values would crash the engine.
-    if (auto change = read_preset_message(message))
+    // The processor only answers when the values would crash the engine, or when it couldn't find out. It keeps those as they are.
+    auto change = read_preset_message(message);
+    if (change)
     {
-        store_edit(m_edits, (*m_catalog)[change->slot], change->values);
+        auto &preset  = (*m_catalog)[change->slot];
+        auto *edit    = find_edit(m_edits, preset);
+        bool  is_kept = edit != nullptr && *edit == change->values;
+        store_edit(m_edits, preset, change->values);
         mark_preset_menu();
-        m_preset_message = "The engine can't play that, so it was changed back. Removing an effect could help.";
+        m_preset_message =
+            is_kept ? std::format("Couldn't test your changes to {}, so they don't play. They still get saved.", m_catalog->label(change->slot))
+                    : "The engine can't play that, so it was changed back. Removing an effect could help.";
         update_status();
         update_views();
 
@@ -689,14 +609,13 @@ void Controller::show_load_time()
     }
 
     update_status();
-    m_load_timer = VSTGUI::makeOwned<VSTGUI::CVSTGUITimer>(
-        [this](VSTGUI::CVSTGUITimer *timer)
+    m_load_timer = run_later(
+        LOAD_TIME_MILLISECONDS,
+        [this]
         {
-            timer->stop();
             m_load_message.clear();
             update_status();
-        },
-        LOAD_TIME_MILLISECONDS
+        }
     );
 }
 
@@ -861,7 +780,8 @@ Controller::verifyView(VSTGUI::CView *view, const VSTGUI::UIAttributes &attribut
     auto *action  = attributes.getAttributeValue("action");
     if (control != nullptr && action != nullptr)
     {
-        // VSTGUI resets a control on Ctrl+click and hides the click from it. These buttons have no parameter, so there's nothing to reset.
+        // VSTGUI resets a control on Ctrl+click and hides the click from it. Buttons without a parameter have nothing to reset, and locked controls
+        // shouldn't change.
         VSTGUI::CControl::CheckDefaultValueEventFunc = [](VSTGUI::CControl *control, VSTGUI::MouseDownEvent &event)
         {
             std::uint32_t size{};
@@ -1096,7 +1016,8 @@ void Controller::end_step()
 
 void Controller::undo()
 {
-    if (auto *step = m_history.undo())
+    auto *step = m_history.undo();
+    if (step != nullptr)
     {
         apply_step(*step, &HistoryStep::Parameter::before, &HistoryStep::Preset::before);
     }
@@ -1104,7 +1025,8 @@ void Controller::undo()
 
 void Controller::redo()
 {
-    if (auto *step = m_history.redo())
+    auto *step = m_history.redo();
+    if (step != nullptr)
     {
         apply_step(*step, &HistoryStep::Parameter::after, &HistoryStep::Preset::after);
     }
@@ -1211,7 +1133,7 @@ void Controller::fill_preset_menu()
         if (is_new)
         {
             auto  submenu = VSTGUI::makeOwned<VSTGUI::COptionMenu>(VSTGUI::CRect{}, nullptr, -1, nullptr, nullptr, VSTGUI::COptionMenu::kCheckStyle);
-            auto *item    = new VSTGUI::CMenuItem{convert_text<std::string>(path.filename().native()), -1};
+            auto *item    = new VSTGUI::CMenuItem{file_name(path), -1};
             item->setSubmenu(submenu);
             self(path.parent_path())->addEntry(item);
             folder->second = submenu;
@@ -1429,7 +1351,7 @@ void Controller::click_reset()
         m_reset_click        = now;
         m_reset_button->setTitle(RESET_QUESTION);
         m_reset_button->invalid();
-        m_reset_timer = VSTGUI::makeOwned<VSTGUI::CVSTGUITimer>([this](VSTGUI::CVSTGUITimer *) { stop_asking_to_reset(); }, RESET_MILLISECONDS);
+        m_reset_timer = run_later(RESET_MILLISECONDS, [this] { stop_asking_to_reset(); });
 
         return;
     }
@@ -1543,14 +1465,7 @@ void Controller::valueChanged(VSTGUI::CControl *control)
         else if (found->action == "save-preset")
         {
             // The dialog stays open for a while, so the button has to be done first.
-            m_save_timer = VSTGUI::makeOwned<VSTGUI::CVSTGUITimer>(
-                [this](VSTGUI::CVSTGUITimer *timer)
-                {
-                    timer->stop();
-                    save_preset();
-                },
-                1
-            );
+            m_save_timer = run_later(1, [this] { save_preset(); });
         }
         else if (found->action == "undo")
         {
@@ -1577,14 +1492,7 @@ void Controller::valueChanged(VSTGUI::CControl *control)
             save_setting(THEME_NAME, (DWORD)theme->id);
 
             // The menu is one of the views that get replaced, and it's still in use here.
-            m_theme_timer = VSTGUI::makeOwned<VSTGUI::CVSTGUITimer>(
-                [this](VSTGUI::CVSTGUITimer *timer)
-                {
-                    timer->stop();
-                    rebuild_editor();
-                },
-                1
-            );
+            m_theme_timer = run_later(1, [this] { rebuild_editor(); });
         }
 
         return;

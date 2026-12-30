@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <expected>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -22,10 +23,6 @@ namespace source_dsp
 namespace
 {
 
-// The game keeps a pointer to the name of a console variable, one to the default, some flags and then the value.
-constexpr std::uint32_t DEFAULT_OFFSET = 4;
-constexpr std::uint32_t VALUE_OFFSET   = 12;
-
 // Returns the address of the value of a console variable.
 std::optional<std::uint32_t> find_variable(const Image32 &image, std::string_view name)
 {
@@ -33,9 +30,9 @@ std::optional<std::uint32_t> find_variable(const Image32 &image, std::string_vie
     {
         for (auto &&variable : image.find_pointers(text))
         {
-            if (image.to_address(image.at<std::uint32_t>(variable + DEFAULT_OFFSET)))
+            if (image.to_address(image.at<std::uint32_t>(variable + offsetof(cvar_t, string))))
             {
-                return variable + VALUE_OFFSET;
+                return variable + offsetof(cvar_t, value);
             }
         }
     }
@@ -52,13 +49,12 @@ auto find_call_after(const std::vector<Instruction32> &function, std::uint32_t n
     return call == function.end() ? 0 : call->number.value();
 }
 
-// Returns the global that points to the sound card struct. The setup reads the rate from it, which is 32 bytes in.
+// Returns the global that points to the sound card struct. The setup reads the rate from it.
 std::uint32_t find_output(const Image32 &image, const std::vector<Instruction32> &setup)
 {
-    constexpr std::uint32_t RATE_OFFSET = 32;
     for (std::size_t i = 1; i < setup.size(); ++i)
     {
-        if (setup[i].memory != RATE_OFFSET || setup[i].base == ZYDIS_REGISTER_NONE)
+        if (setup[i].memory != offsetof(dma_t, speed) || setup[i].base == ZYDIS_REGISTER_NONE)
         {
             continue;
         }
@@ -115,7 +111,7 @@ std::expected<RoomCode, std::string> find_room_code(std::string_view file)
     }
 
     constexpr std::uint32_t HIGHEST_RANDOM = 255;
-    auto                    variable       = addresses.room_type - VALUE_OFFSET;
+    auto                    variable       = addresses.room_type - offsetof(cvar_t, value);
     auto                    setup          = image->find_function(variable, addresses.initialize_rooms);
     addresses.Cvar_SetValue                = find_call_after(process, image->to_pointer(name));
     addresses.Cvar_RegisterVariable        = find_call_after(setup, image->to_pointer(variable));
@@ -143,7 +139,9 @@ std::expected<RoomCode, std::string> find_room_code(std::string_view file)
                     && addresses.Cvar_RegisterVariable != 0
                     && addresses.RandomLong != 0
                     && addresses.shm != 0
-                    && addresses.hisound != 0;
+                    && addresses.hisound != 0
+                    // The first room is all zeros, but all of them would mean that this isn't the table.
+                    && std::ranges::any_of(code.rooms | std::views::join, [](auto &&value) { return value != 0.0f; });
     for (auto &&room : code.rooms)
     {
         constexpr auto HIGHEST_VALUE = 10.0f;

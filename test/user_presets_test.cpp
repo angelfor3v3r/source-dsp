@@ -1,6 +1,8 @@
+#include "directory_test.hpp"
 #include "effect/catalog.hpp"
 #include "effect/presets.hpp"
 #include "engine/engine.hpp"
+#include "helpers.hpp"
 #include "plugin/parameters.hpp"
 #include "plugin/user_presets.hpp"
 #include "utility.hpp"
@@ -15,7 +17,6 @@
 #include <filesystem>
 #include <limits>
 #include <string>
-#include <system_error>
 
 using namespace source_dsp;
 using namespace Steinberg;
@@ -23,24 +24,8 @@ using namespace Steinberg;
 namespace
 {
 
-class UserPresetsTest : public testing::Test
-{
-protected:
-    void SetUp() override
-    {
-        m_directory =
-            std::filesystem::temp_directory_path() / "source-dsp-user-presets-test" / testing::UnitTest::GetInstance()->current_test_info()->name();
-        std::filesystem::create_directories(m_directory);
-    }
-
-    void TearDown() override
-    {
-        std::error_code error{};
-        std::filesystem::remove_all(m_directory, error);
-    }
-
-    std::filesystem::path m_directory{};
-};
+class UserPresetsTest : public DirectoryTest
+{};
 
 auto make_preset() noexcept
 {
@@ -81,11 +66,14 @@ TEST_F(UserPresetsTest, SaysWhyItCannotSave)
 
 TEST_F(UserPresetsTest, OnlyListsPresetsThatCanPlay)
 {
-    auto catalog = Catalog::shared();
-    if (!catalog->error().empty())
+    auto missing = find_missing_base();
+    if (!missing.empty())
     {
-        GTEST_SKIP() << catalog->error();
+        GTEST_SKIP() << missing;
     }
+
+    auto catalog = Catalog::shared();
+    ASSERT_EQ(catalog->error(), "");
 
     std::size_t slot = 1;
     while (slot < PRESET_SLOT_COUNT

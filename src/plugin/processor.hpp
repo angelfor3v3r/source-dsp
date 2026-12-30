@@ -64,7 +64,7 @@ public:
     // FL Studio turns this off and right back on to cut off echoes and reverb. Hosts can do it on the audio thread, so this has to be quick.
     Steinberg::tresult PLUGIN_API setProcessing(Steinberg::TBool state) override;
 
-    // Only the voice codecs are slow enough that the host has to know. The low quality rates and Half-Life's rooms add about 2 ms each.
+    // The engine's blocks, the resampling and the voice codecs. The low quality rates and Half-Life's rooms add about 2 ms each, which isn't in here.
     Steinberg::uint32 PLUGIN_API getLatencySamples() override;
 
     Steinberg::uint32 PLUGIN_API  getTailSamples() override { return Steinberg::Vst::kInfiniteTail; }
@@ -93,7 +93,7 @@ private:
     // Cutting the sound off right away would click.
     void fade_out(float *const *outputs, std::size_t frame_count);
 
-    auto           plain(Parameter parameter) const noexcept { return to_plain(parameter, m_values[parameter]); }
+    auto           plain(Parameter parameter) const noexcept { return to_plain(parameter, m_values[parameter].load()); }
     std::size_t    preset_slot() const noexcept;
     Levels         target_levels() const;
     std::size_t    dry_delay() const;
@@ -102,38 +102,50 @@ private:
     void           report_voice(double is_on, double codec) noexcept;
     void           send_to_display(const float *const *outputs, std::size_t frame_count);
 
-    // Keeps the edits that the engine can play.
-    std::vector<PresetEdit> check_edits(const std::vector<PresetEdit> &edits);
+    ParameterValues values() const noexcept;
+    void            set_values(const ParameterValues &values) noexcept;
+
+    // Replaces all the changed presets with a project's. Ones that the engine refuses go back to their own values. The editor asks for those with
+    // `PROJECT_MESSAGE`, since it doesn't have the project yet.
+    void load_edits(const std::vector<PresetEdit> &edits);
 
     void change_preset(const PresetChange &change);
+    void start_check_timer();
 
     // This runs on the checker's thread.
     void check_change(const PresetChange &change);
 
     void report_rejected_changes();
+    void send_kept_values(std::size_t slot);
     void find_preset_values();
 
     // Returns nothing while the position is off.
     std::optional<SoundPosition> sound_position() const noexcept;
 
-    ParameterValues          m_values = default_values();
-    double                   m_tempo  = 120.0;
+    // Hosts can load a project while the audio thread plays.
+    std::array<std::atomic<double>, PARAMETER_COUNT> m_values{};
+
+    double                   m_tempo = 120.0;
     std::unique_ptr<Effect>  m_effect{};
     std::shared_ptr<Catalog> m_catalog{};
 
     // The audio thread only tries to lock this, so it never waits. If it can't, it keeps the changed values that it found last, or uses the preset's
     // own after a change of preset.
-    std::mutex                  m_edits_mutex{};
-    std::vector<PresetEdit>     m_edits{};
+    std::mutex              m_edits_mutex{};
+    std::vector<PresetEdit> m_edits{};
+    std::set<std::size_t>   m_rejected_slots{};
+
+    // These couldn't be checked, so they don't play. Saving still keeps them. They use the same mutex.
+    std::set<std::size_t> m_unchecked_slots{};
+
     PresetChecker               m_preset_checker{};
-    std::set<std::size_t>       m_rejected_slots{};
     std::optional<PresetValues> m_preset_values{};
     std::size_t                 m_preset_values_slot{};
     std::atomic<bool>           m_is_comparing{};
 
     // The project's preset while it can't be used here. Saving keeps it until another one is picked.
-    PresetIdentity m_lost_preset{};
-    bool           m_is_preset_lost{};
+    PresetIdentity    m_lost_preset{};
+    std::atomic<bool> m_is_preset_lost{};
 
     Levels                            m_levels{};
     std::array<std::vector<float>, 2> m_dry{};

@@ -39,6 +39,12 @@ void remove_stale_copies(const std::filesystem::path &directory)
             continue;
         }
 
+        // This is what Windows says for an ID that nothing has. Anything else can be a host that this one isn't allowed to open.
+        if (GetLastError() != ERROR_INVALID_PARAMETER)
+        {
+            continue;
+        }
+
         // Another host can be deleting the same copy, so it's fine if this fails.
         std::error_code remove_error{};
         std::filesystem::remove(file->path(), remove_error);
@@ -107,7 +113,15 @@ std::filesystem::path temporary_path(std::string_view extension)
     static std::atomic<std::uint32_t> g_file_count{};
 
     std::error_code error{};
-    auto            directory = std::filesystem::temp_directory_path(error) / "source-dsp";
+    auto            directory = std::filesystem::temp_directory_path(error);
+
+    // The path would start in the host's current folder otherwise.
+    if (error)
+    {
+        return {};
+    }
+
+    directory /= "source-dsp";
     std::filesystem::create_directories(directory, error);
     remove_stale_copies(directory);
 

@@ -34,7 +34,9 @@ struct RoomExchange
     // For `RoomRequest::Load`.
     GoldSrcAddresses                     addresses{};
     std::array<std::uint16_t, PATH_SIZE> library_path{};
-    std::array<std::uint16_t, PATH_SIZE> game_directory{}; // For the DLLs that `hw.dll` needs.
+
+    // For the DLLs that `hw.dll` needs.
+    std::array<std::uint16_t, PATH_SIZE> game_directory{};
 
     // For `RoomRequest::Reset`. `RoomRequest::RestartRandom` only uses the seed.
     std::uint32_t seed{};

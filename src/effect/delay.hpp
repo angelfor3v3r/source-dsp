@@ -76,7 +76,7 @@ public:
     // Mixes the echoes into `block`.
     void process(Block &block, const DelaySettings &settings);
 
-    // Forgets the old echoes.
+    // Forgets the old echoes, for the start of playback.
     void clear();
 
 private:
@@ -89,7 +89,8 @@ private:
 
     static Routing route(const DelaySettings &settings) noexcept;
 
-    void update_filter(const DelaySettings &settings);
+    void forget();
+    void update_filter(const DelaySettings &settings, bool is_at_start);
 
     // Holds samples and rounds them. The input is already 16-bit at the engine's sample rate, so the highest settings change nothing.
     void reduce(Block &block, const DelaySettings &settings) noexcept;
@@ -120,6 +121,7 @@ private:
     Routing m_routing{};
     float   m_direct_gain = 1.0f;
     float   m_echo_gain{};
+    bool    m_is_at_start = true;
 };
 
 } // namespace source_dsp
