@@ -49,13 +49,21 @@ struct ChainReturner
 
 using ChainPointer = std::unique_ptr<PresetChain, ChainReturner>;
 
+// Returns how many blocks of old input `chain` can still be heard playing, so a new one like it only has to replay those. This plays a short burst
+// through it to see how long that rings, so don't use `chain` after that.
+std::size_t find_replay_blocks(PresetChain &chain, const EnginePreset &effects);
+
 // Creates and frees chains on its own thread, since that allocates, runs the games' code and can start a helper program. It holds one new chain at a
 // time. Only the audio thread can use this, but `Effect::prepare` can too while there's no audio.
 class ChainBuilder
 {
 public:
-    // How much old input a new chain plays, about 2 seconds.
-    static constexpr std::size_t REPLAY_BLOCKS = 172;
+    // The most old input a new chain can play, about 30 seconds. A change cuts off the echoes of anything older. Most chains don't ring that long and
+    // play less.
+    static constexpr std::size_t REPLAY_BLOCKS = 2584;
+
+    // How much `InputHistory` keeps for that. The extra 4 seconds are for new input that comes in while a chain is still playing the old one.
+    static constexpr std::size_t HISTORY_BLOCKS = REPLAY_BLOCKS + 344;
 
     // All of these have to outlive this.
     ChainBuilder(Catalog &catalog, Engine &engine, const InputHistory &history);

@@ -2,6 +2,7 @@
 
 #include "effect/block.hpp"
 #include "effect/catalog.hpp"
+#include "effect/chain_builder.hpp"
 #include "effect/effect.hpp"
 #include "effect/preset_values.hpp"
 #include "effect/presets.hpp"
@@ -58,6 +59,17 @@ protected:
     }
 };
 
+auto level_of(std::span<StereoSample> sound) noexcept
+{
+    auto sum = 0.0;
+    for (auto &&sample : sound)
+    {
+        sum += (double)sample.left * sample.left + (double)sample.right * sample.right;
+    }
+
+    return std::sqrt(sum / (double)(2 * sound.size()));
+}
+
 // Plays a sound through a preset with these values, without anything else around it.
 auto play_graph(const CatalogPreset &preset, const MixGraph &graph, const PresetValues &values, std::vector<StereoSample> sound)
 {
@@ -68,6 +80,83 @@ auto play_graph(const CatalogPreset &preset, const MixGraph &graph, const Preset
     }
 
     return sound;
+}
+
+// A changed preset only replays as much old sound as can still be heard. This compares its tail with one that replayed 10 seconds, and returns how
+// many it compared.
+auto count_full_tails(const Catalog &catalog, std::span<const std::size_t> slots)
+{
+    constexpr std::size_t SOUND_BLOCKS = 861;
+    auto                  sound        = make_noise(BLOCK_FRAMES * SOUND_BLOCKS * 2);
+    std::size_t           count{};
+    for (auto &&slot : slots)
+    {
+        SCOPED_TRACE(catalog.label(slot));
+
+        auto       &preset = catalog[slot];
+        std::vector changes{preset.effects};
+        for (auto &&types : {std::vector{ProcessorType::MixDelay, ProcessorType::MixDelay}, std::vector{ProcessorType::MixModulatedDelay}})
+        {
+            auto changed = preset.effects;
+            for (auto &&type : types)
+            {
+                changed.add(type);
+            }
+
+            changes.emplace_back(changed);
+        }
+
+        for (auto &&changed : changes)
+        {
+            // Without the dry sound, two long delays are silent for two seconds before their first echo. How far a wobble has moved depends on how
+            // much got replayed, so that has to go.
+            for (std::size_t i{}; i < changed.types.size(); ++i)
+            {
+                auto &values = changed.values.processors[i];
+                for (auto &&knob : find_knobs(changed.types[i], values))
+                {
+                    bool is_added = changed.values.added[i] != ProcessorType::None;
+                    if (knob.name.starts_with("Wobble") || (is_added && knob.name == "Dry"))
+                    {
+                        values[knob.value] = knob.minimum;
+                    }
+                    else if (is_added && knob.name == "Time")
+                    {
+                        values[knob.value] = knob.maximum;
+                    }
+                }
+            }
+
+            auto chain  = preset.mix->create(preset.graph, changed.values, DEFAULT_SEED);
+            auto blocks = find_replay_blocks(*chain, changed);
+            if (blocks == ChainBuilder::REPLAY_BLOCKS)
+            {
+                continue;
+            }
+
+            auto                  start    = (SOUND_BLOCKS - blocks) * BLOCK_FRAMES;
+            auto                  expected = play_graph(preset, preset.graph, changed.values, sound);
+            auto                  tail     = play_graph(preset, preset.graph, changed.values, {sound.begin() + (std::ptrdiff_t)start, sound.end()});
+            constexpr std::size_t PART_FRAMES = BLOCK_FRAMES * 43;
+            for (auto i = SOUND_BLOCKS * BLOCK_FRAMES; i + PART_FRAMES <= sound.size(); i += PART_FRAMES)
+            {
+                auto expected_level = level_of(std::span{expected}.subspan(i, PART_FRAMES));
+                auto level          = level_of(std::span{tail}.subspan(i - start, PART_FRAMES));
+
+                // Below this, rounding makes too much of a difference.
+                constexpr auto QUIET = 10.0;
+                if (expected_level > QUIET || level > QUIET)
+                {
+                    EXPECT_GT(level, expected_level * 0.8);
+                    EXPECT_LT(level, expected_level * 1.25);
+                }
+            }
+
+            ++count;
+        }
+    }
+
+    return count;
 }
 
 } // namespace
@@ -350,6 +439,22 @@ TEST_F(VMixTest, KeepsItsTailWhenAKnobMoves)
     EXPECT_GT(count_kept_tails(*m_effect, m_slots), 0u);
 }
 
+// We found that moving a knob cut off the echoes of everything that played more than two seconds ago.
+TEST_F(VMixTest, KeepsOldEchoesWhenAKnobMoves)
+{
+    EXPECT_GT(count_kept_echoes(*m_effect, m_slots), 0u);
+}
+
+TEST_F(VMixTest, ReplaysEnoughForTheWholeTail)
+{
+    EXPECT_GT(count_full_tails(*m_catalog, m_slots), 0u);
+}
+
+TEST_F(DeadlockTest, ReplaysEnoughForTheWholeTail)
+{
+    EXPECT_GT(count_full_tails(*m_catalog, m_slots), 0u);
+}
+
 // Every value is out of date by the time its chain is ready, and the sound has to follow anyway.
 TEST_F(VMixTest, FollowsAKnobThatKeepsMoving)
 {
@@ -487,7 +592,7 @@ TEST_F(VMixTest, EveryKnobChangesTheSound)
 TEST_F(VMixTest, RejectsDamagedFiles)
 {
     auto game  = find_steam_app(COUNTER_STRIKE_2_APP_ID).value() / "game";
-    auto files = read_vpk_files(game / "csgo" / "pak01_dir.vpk", "sounds/graphs/reverb_", ".vmix_c");
+    auto files = Vpk::open(game / "csgo" / "pak01_dir.vpk").and_then([](auto &&vpk) { return vpk.read_all("sounds/graphs/reverb_", ".vmix_c"); });
     ASSERT_TRUE(files) << files.error();
     ASSERT_FALSE(files->empty());
 

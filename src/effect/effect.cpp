@@ -22,6 +22,7 @@
 #include <functional>
 #include <memory>
 #include <numeric>
+#include <optional>
 #include <span>
 #include <string>
 #include <utility>
@@ -82,6 +83,14 @@ std::expected<std::unique_ptr<Effect>, std::string> Effect::load()
     if (!delay_engine)
     {
         return std::unexpected{std::move(delay_engine.error())};
+    }
+
+    for (auto &&loaded : {engine->get(), rack_engine->get(), delay_engine->get()})
+    {
+        if (!loaded->knows_slots())
+        {
+            return std::unexpected{"This plugin doesn't know how this `engine.dll` plays presets."};
+        }
     }
 
     auto effect             = std::make_unique<Effect>(Key{});
@@ -332,8 +341,20 @@ void Effect::process_preset()
     bool is_waiting   = chain_preset != 0 && chain_preset != m_playing.preset;
     if (is_changed && !is_waiting && !m_preset_slot->is_fading())
     {
+        std::optional<ProcessorOrder> sources{};
+        if (preset != 0 && preset == m_preset_slot->preset())
+        {
+            // An effect that moved is the same one as before.
+            auto &old_order = m_preset_values.order;
+            std::ranges::transform(
+                preset_values().order,
+                sources.emplace().begin(),
+                [&](std::uint8_t place) { return (std::uint8_t)(std::ranges::find(old_order, place) - old_order.begin()); }
+            );
+        }
+
         write_preset();
-        m_preset_slot->start(preset);
+        m_preset_slot->start(preset, {}, sources);
     }
 
     auto      dry   = m_block;

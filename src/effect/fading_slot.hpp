@@ -53,8 +53,9 @@ public:
     // Whether a new preset is still playing the old input. Until it's done, the old one is all you hear.
     bool is_replaying() const noexcept { return m_replay.has_value(); }
 
-    // Fades to a preset, even if it's the one that's already running.
-    void start(std::int32_t preset, std::optional<SlotLevels> levels = {});
+    // Fades to a preset, even if it's the one that's already running. Pass `sources` when it's a changed version of the old one, so it keeps the
+    // echoes and tails. They work like in `Engine::copy_sound`.
+    void start(std::int32_t preset, std::optional<SlotLevels> levels = {}, const std::optional<ProcessorOrder> &sources = {});
 
     // Switches to a preset right away and forgets the old sound.
     void reset(std::int32_t preset, std::optional<SlotLevels> levels = {});

@@ -32,7 +32,7 @@ FadingSlot::~FadingSlot() // NOLINT(bugprone-exception-escape)
     m_engine.release(m_slot);
 }
 
-void FadingSlot::start(std::int32_t preset, std::optional<SlotLevels> levels)
+void FadingSlot::start(std::int32_t preset, std::optional<SlotLevels> levels, const std::optional<ProcessorOrder> &sources)
 {
     release_previous();
     m_previous_slot   = m_slot;
@@ -41,8 +41,18 @@ void FadingSlot::start(std::int32_t preset, std::optional<SlotLevels> levels)
     m_levels          = levels;
     m_preset          = preset;
     m_faded_blocks    = 0;
-    m_replay          = m_history.replay(m_replay_blocks);
-    m_is_fresh        = m_history.is_done(m_replay.value());
+
+    auto scale = [](const std::optional<SlotLevels> &value) noexcept { return value ? value->scale : 1.0f; };
+    if (sources && m_engine.copy_sound(m_previous_slot.value(), m_slot, sources.value(), scale(m_levels) / scale(m_previous_levels)))
+    {
+        m_replay.reset();
+        m_is_fresh = false;
+
+        return;
+    }
+
+    m_replay   = m_history.replay(m_replay_blocks);
+    m_is_fresh = m_history.is_done(m_replay.value());
 
     // Starting a preset is slow already, so a long replay waits for the next block.
     m_replayed_blocks = m_history.remaining(m_replay.value()) > REPLAY_SPEED ? REPLAY_SPEED : 0;

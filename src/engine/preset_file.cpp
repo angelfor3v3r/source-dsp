@@ -75,9 +75,9 @@ std::optional<std::vector<FilePreset>> parse_presets(std::string_view source)
             continue;
         }
 
-        auto size  = BRACKETS.contains(rest.front()) ? 1 : std::min({rest.find_first_of(WORD_END), rest.find("//"), rest.size()});
-        auto word  = rest.substr(0, size);
-        i         += size;
+        auto word  = rest.substr(0, BRACKETS.contains(rest.front()) ? 1 : rest.find_first_of(WORD_END));
+        word       = word.substr(0, word.find("//"));
+        i         += word.size();
         if (word == "{")
         {
             ++depth;

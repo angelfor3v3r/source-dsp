@@ -610,7 +610,7 @@ tresult PLUGIN_API Controller::notify(Vst::IMessage *message)
     {
         store_edit(m_edits, (*m_catalog)[change->slot], change->values);
         mark_preset_menu();
-        m_preset_message = "The engine can't play that, so it was changed back.";
+        m_preset_message = "The engine can't play that, so it was changed back. Removing an effect could help.";
         update_status();
         update_views();
 

@@ -176,6 +176,14 @@ std::expected<Library, std::string> Library::load(const std::filesystem::path &o
     return library;
 }
 
+Library Library::hold(const std::filesystem::path &path) noexcept
+{
+    Library library{};
+    library.m_module = LoadLibraryEx(path.c_str(), nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+
+    return library;
+}
+
 Library::~Library()
 {
     if (m_module != nullptr)

@@ -8,6 +8,7 @@
 #include "effect/fading_slot.hpp"
 #include "effect/filter.hpp"
 #include "effect/low_rates.hpp"
+#include "effect/preset_values.hpp"
 #include "effect/presets.hpp"
 #include "effect/quality.hpp"
 #include "effect/rack.hpp"
@@ -1072,6 +1073,22 @@ TEST_F(EffectTest, KeepsItsTailWhenAKnobMoves)
     EXPECT_GT(count_kept_tails(*m_effect, slots), 0u);
 }
 
+// We found that moving a knob cut off the echoes of everything that played more than a second ago.
+TEST_F(EffectTest, KeepsOldEchoesWhenAKnobMoves)
+{
+    std::vector<std::size_t> slots{};
+    for (std::size_t i{}; i < PRESET_SLOT_COUNT; ++i)
+    {
+        auto &preset = m_effect->catalog()[i];
+        if (preset.is_available && preset.engine_preset != 0 && preset.mix == nullptr && !preset.is_room)
+        {
+            slots.emplace_back(i);
+        }
+    }
+
+    EXPECT_GT(count_kept_echoes(*m_effect, slots), 0u);
+}
+
 TEST_F(EffectTest, ForgetsReverbWhenItIsOff)
 {
     EffectSettings on{.rack = {.has_reverb = true, .reverb_decay = 0.97f, .reverb_mix = 1.0f}};
@@ -1578,6 +1595,90 @@ TEST_F(EffectTest, ChangesRackWithoutClicks)
 
     // The sine itself moves by up to 0.004 per sample.
     EXPECT_LT(largest_step(play_sine(*m_effect, 40, 8192, 110.0, change)), 0.03f);
+}
+
+// It used to repeat the last sound for as long as the knob kept moving.
+TEST_F(EffectTest, MovingPitchDoesNotRepeatOldSound)
+{
+    EffectSettings settings{.rack = {.has_pitch = true}};
+    m_effect->prepare(44100.0, settings);
+    auto level = peak(run(make_tone(44100, 44100, 0.5f, 300.0))[0]);
+    ASSERT_GT(level, 0.2f);
+
+    auto silence = make_silence(1024);
+    for (std::size_t i{}; i < 40; ++i)
+    {
+        settings.rack.semitones = i % 2 == 0 ? 0.1f : 0.2f;
+        m_effect->set(settings);
+        level = peak(run(silence)[0]);
+    }
+
+    EXPECT_LT(level, 0.01f);
+}
+
+// The echoes get copied to the changed preset here, and the pitch shifter in it has to go on with the new sound.
+TEST_F(EffectTest, PitchPlaysNewSoundWhileADelayMoves)
+{
+    std::size_t count{};
+    auto       &catalog = m_effect->catalog();
+    for (std::size_t slot{}; slot < PRESET_SLOT_COUNT; ++slot)
+    {
+        auto &preset     = catalog[slot];
+        auto  with_delay = preset.effects;
+        if (!preset.is_available || !std::ranges::contains(with_delay.types, ProcessorType::Pitch))
+        {
+            continue;
+        }
+
+        auto place = with_delay.add(ProcessorType::Delay);
+        if (!place)
+        {
+            continue;
+        }
+
+        SCOPED_TRACE(catalog.label(slot));
+
+        auto knobs = find_knobs(ProcessorType::Delay, with_delay.values.processors[place.value()]);
+        auto time  = std::ranges::find(knobs, "Time", &PresetKnob::name);
+        ASSERT_NE(time, knobs.end());
+
+        auto play_note = [&](bool is_moving)
+        {
+            auto           values = with_delay.values;
+            EffectSettings settings{.preset = slot, .preset_values = clean_values(preset.effects, values)};
+            m_effect->prepare(44100.0, settings);
+            run(make_silence(44100));
+
+            auto change = [&](std::size_t i)
+            {
+                values.processors[place.value()][time->value] = is_moving ? 300.0f + (float)i : 300.0f;
+                settings.preset_values                        = clean_values(preset.effects, values);
+                m_effect->set(settings);
+            };
+            auto output = play_sine(*m_effect, 40, 1024, 300.0, change);
+
+            return peak(std::span{output}.last(8192));
+        };
+
+        auto expected = play_note(false);
+        EXPECT_GT(expected, 0.01f);
+        EXPECT_GT(play_note(true), expected * 0.5f);
+        ++count;
+    }
+
+    EXPECT_GT(count, 0u);
+}
+
+// A long delay holds a lot of sound, which shouldn't add up when it has to fit into a short one.
+TEST_F(EffectTest, ShorterReverbIsNotLouder)
+{
+    EffectSettings settings{.rack = {.has_reverb = true, .reverb_size = 1000.0f, .reverb_decay = 0.95f, .reverb_mix = 1.0f}};
+    m_effect->prepare(44100.0, settings);
+    auto level = peak(run(make_tone(4 * 44100, 4 * 44100, 0.9f, 220.0))[0]);
+
+    settings.rack.reverb_size = 20.0f;
+    m_effect->set(settings);
+    EXPECT_LT(peak(run(make_silence(22050))[0]), level * 1.1f);
 }
 
 // Distortion adds harmonics above the note, so a filter before it leaves more of them than one after it.

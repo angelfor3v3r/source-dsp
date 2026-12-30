@@ -161,7 +161,7 @@ private:
     float                     m_room_level = 1.0f;
 
     // For `m_chain_builder`, which reads it from its own thread.
-    InputHistory m_history{2 * ChainBuilder::REPLAY_BLOCKS};
+    InputHistory m_history{ChainBuilder::HISTORY_BLOCKS};
 
     // Source 2's graphs and Half-Life's rooms play in these, after the engine, which then has nothing to do.
     std::unique_ptr<ChainBuilder> m_chain_builder{};

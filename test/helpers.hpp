@@ -139,8 +139,9 @@ inline auto count_differences(Effect &effect, std::size_t slot, std::span<const 
     return differences;
 }
 
-// Plays half a second of noise and then silence, with a change of settings in between. Returns how loud the tail is after the change is over.
-inline auto tail_level(Effect &effect, const EffectSettings &before, const EffectSettings &after)
+// Plays half a second of noise and then silence, with a change of settings after `wait_frames` of it. Returns how loud the tail is after the change
+// is over.
+inline auto tail_level(Effect &effect, const EffectSettings &before, const EffectSettings &after, std::size_t wait_frames = 0)
 {
     constexpr std::size_t PART_FRAMES = 22050;
 
@@ -157,6 +158,7 @@ inline auto tail_level(Effect &effect, const EffectSettings &before, const Effec
 
     noise[1] = noise[0];
     run(effect, noise);
+    run(effect, make_silence(wait_frames));
     effect.set(after);
 
     auto  output = run(effect, silence);
@@ -191,6 +193,75 @@ inline auto count_kept_tails(Effect &effect, std::span<const std::size_t> slots)
         values.processors[0][knob->value] *= 0.99f;
 
         auto level = tail_level(effect, {.preset = slot}, {.preset = slot, .preset_values = values});
+        EXPECT_GT(level, expected * 0.5f) << knob->name;
+        EXPECT_LT(level, expected * 2.0f) << knob->name;
+        ++count;
+    }
+
+    return count;
+}
+
+// Adds a long delay to every preset that has room for one, lets it echo for a few seconds and then moves a knob of the first effect. The echoes have
+// to go on after that. Returns how many presets it tried.
+inline auto count_kept_echoes(Effect &effect, std::span<const std::size_t> slots)
+{
+    std::size_t count{};
+    for (auto &&slot : slots)
+    {
+        SCOPED_TRACE(effect.catalog().label(slot));
+
+        auto &effects    = effect.catalog()[slot].effects;
+        auto  with_delay = effects;
+        auto  type       = ProcessorType::None;
+        for (auto &&addition : *effects.additions)
+        {
+            if (effect_name(addition.type) == "Delay")
+            {
+                type = addition.type;
+            }
+        }
+
+        auto place = with_delay.add(type);
+        if (!place)
+        {
+            continue;
+        }
+
+        auto  before                = effects.values;
+        auto &delay                 = before.processors[place.value()];
+        before.added[place.value()] = type;
+        delay                       = with_delay.values.processors[place.value()];
+        for (auto &&knob : find_knobs(type, delay))
+        {
+            if (knob.name == "Time")
+            {
+                delay[knob.value] = 600.0f;
+            }
+            else if (knob.name == "Feedback")
+            {
+                delay[knob.value] = 0.9f;
+            }
+        }
+
+        before     = clean_values(effects, before);
+        auto after = before;
+        auto knobs = find_knobs(effects.types[0], after.processors[0]);
+        auto knob  = std::ranges::find_if(knobs, [&](auto &&value) { return value.choices.empty() && after.processors[0][value.value] != 0.0f; });
+        if (knob == knobs.end())
+        {
+            continue;
+        }
+
+        after.processors[0][knob->value] *= 0.99f;
+
+        constexpr std::size_t WAIT_FRAMES = 5 * 44100;
+        auto expected = tail_level(effect, {.preset = slot, .preset_values = before}, {.preset = slot, .preset_values = before}, WAIT_FRAMES);
+        if (expected < 0.001f)
+        {
+            continue;
+        }
+
+        auto level = tail_level(effect, {.preset = slot, .preset_values = before}, {.preset = slot, .preset_values = after}, WAIT_FRAMES);
         EXPECT_GT(level, expected * 0.5f) << knob->name;
         EXPECT_LT(level, expected * 2.0f) << knob->name;
         ++count;

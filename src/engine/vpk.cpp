@@ -24,67 +24,11 @@ constexpr std::uint16_t VPK_STORED_IN_DIRECTORY = 0x7FFF;
 constexpr std::size_t   VPK_HEADER_BYTES_V1     = 12;
 constexpr std::size_t   VPK_HEADER_BYTES_V2     = 28;
 
-struct Entry
+} // namespace
+
+std::expected<Vpk, std::string> Vpk::open(const std::filesystem::path &path)
 {
-    std::string_view preload{};
-    std::uint16_t    archive{};
-    std::uint32_t    offset{};
-    std::uint32_t    size{};
-};
-
-// Returns nothing if the tree is damaged.
-std::optional<Entry> read_entry(ByteReader &tree)
-{
-    // A checksum.
-    tree.read<std::uint32_t>();
-
-    auto  preload_size = tree.read<std::uint16_t>();
-    Entry entry{};
-    entry.archive = tree.read<std::uint16_t>();
-    entry.offset  = tree.read<std::uint32_t>();
-    entry.size    = tree.read<std::uint32_t>();
-
-    // Always the same, to mark the end.
-    tree.read<std::uint16_t>();
-
-    entry.preload = tree.read_bytes(preload_size);
-
-    return tree.is_valid() ? std::optional{entry} : std::nullopt;
-}
-
-// Goes over the files until `visitor` returns true. The tree is grouped by extension, then folder, then file name. An empty string ends each level.
-template <class Visitor>
-void visit_entries(ByteReader tree, Visitor visitor)
-{
-    for (auto extension = tree.read_text(); !extension.empty(); extension = tree.read_text())
-    {
-        for (auto folder = tree.read_text(); !folder.empty(); folder = tree.read_text())
-        {
-            for (auto file = tree.read_text(); !file.empty(); file = tree.read_text())
-            {
-                auto entry = read_entry(tree);
-                if (!entry || visitor(std::format("{}/{}.{}", folder, file, extension), entry.value()))
-                {
-                    return;
-                }
-            }
-        }
-    }
-}
-
-// The `_dir.vpk` file, which says where everything is.
-struct Directory
-{
-    std::string contents{};
-    std::size_t tree_start{};
-    std::size_t data_start{};
-
-    auto tree() const { return ByteReader{std::string_view{contents}.substr(tree_start, data_start - tree_start)}; }
-};
-
-std::expected<Directory, std::string> read_directory(const std::filesystem::path &archive)
-{
-    auto directory = read_file(archive);
+    auto directory = read_file(path);
     if (!directory)
     {
         return std::unexpected{std::move(directory.error())};
@@ -96,63 +40,54 @@ std::expected<Directory, std::string> read_directory(const std::filesystem::path
     auto       tree_size = header.read<std::uint32_t>();
     if (!header.is_valid() || signature != VPK_SIGNATURE || (version != 1 && version != 2))
     {
-        return std::unexpected{std::format("`{}` isn't a readable VPK file.", file_name(archive))};
+        return std::unexpected{std::format("`{}` isn't a readable VPK file.", file_name(path))};
     }
 
     auto data_start = (version == 1 ? VPK_HEADER_BYTES_V1 : VPK_HEADER_BYTES_V2) + tree_size;
     if (directory->size() < data_start)
     {
-        return std::unexpected{std::format("`{}` is cut short.", file_name(archive))};
+        return std::unexpected{std::format("`{}` is cut short.", file_name(path))};
     }
 
-    return Directory{.contents = std::move(directory.value()), .tree_start = data_start - tree_size, .data_start = data_start};
+    Vpk vpk{};
+    vpk.m_path       = path;
+    vpk.m_directory  = std::move(directory.value());
+    vpk.m_tree_start = data_start - tree_size;
+    vpk.m_data_start = data_start;
+
+    return vpk;
 }
 
-std::expected<std::string, std::string> read_contents(const std::filesystem::path &archive, const Directory &directory, const Entry &entry)
+template <class Visitor>
+void Vpk::visit(Visitor visitor) const
 {
-    std::string contents{entry.preload};
-    if (entry.size == 0)
-    {
-        return contents;
-    }
+    ByteReader tree{std::string_view{m_directory}.substr(m_tree_start, m_data_start - m_tree_start)};
 
-    auto          data_path   = archive;
-    std::uint64_t data_offset = entry.offset;
-    if (entry.archive == VPK_STORED_IN_DIRECTORY)
-    {
-        data_offset += directory.data_start;
-    }
-    else
-    {
-        // `name_dir.vpk` keeps its data in `name_000.vpk`, `name_001.vpk` and so on.
-        auto stem = archive.stem().native();
-        stem.resize(stem.size() - std::string_view{"dir"}.size());
-        data_path.replace_filename(stem);
-        data_path += std::format("{:03}.vpk", entry.archive);
-    }
+    // There can be hundreds of thousands of names, so they all share one string.
+    std::string name{};
 
-    auto data = read_file(data_path, data_offset, entry.size);
-    if (!data)
+    // The tree is grouped by extension, then folder, then file name. An empty string ends each level.
+    for (auto extension = tree.read_text(); !extension.empty(); extension = tree.read_text())
     {
-        return data;
+        for (auto folder = tree.read_text(); !folder.empty(); folder = tree.read_text())
+        {
+            for (auto file = tree.read_text(); !file.empty(); file = tree.read_text())
+            {
+                auto entry = read_entry(tree);
+                name.assign(folder).append("/").append(file).append(".").append(extension);
+                if (!entry || visitor(name, entry.value()))
+                {
+                    return;
+                }
+            }
+        }
     }
-
-    return contents + data.value();
 }
 
-} // namespace
-
-std::expected<std::string, std::string> read_vpk_file(const std::filesystem::path &archive, std::string_view name)
+std::expected<std::string, std::string> Vpk::read(std::string_view name) const
 {
-    auto directory = read_directory(archive);
-    if (!directory)
-    {
-        return std::unexpected{std::move(directory.error())};
-    }
-
     std::optional<Entry> found{};
-    visit_entries(
-        directory->tree(),
+    visit(
         [&](std::string_view entry_name, const Entry &entry)
         {
             if (entry_name == name)
@@ -165,30 +100,22 @@ std::expected<std::string, std::string> read_vpk_file(const std::filesystem::pat
     );
     if (!found)
     {
-        return std::unexpected{std::format("`{}` isn't in `{}`.", name, file_name(archive))};
+        return std::unexpected{std::format("`{}` isn't in `{}`.", name, file_name(m_path))};
     }
 
-    return read_contents(archive, directory.value(), found.value());
+    return read_contents(found.value());
 }
 
-std::expected<std::map<std::string, std::string>, std::string>
-read_vpk_files(const std::filesystem::path &archive, std::string_view prefix, std::string_view suffix)
+std::expected<std::map<std::string, std::string>, std::string> Vpk::read_all(std::string_view prefix, std::string_view suffix) const
 {
-    auto directory = read_directory(archive);
-    if (!directory)
-    {
-        return std::unexpected{std::move(directory.error())};
-    }
-
     std::map<std::string, std::string> files{};
     std::string                        error{};
-    visit_entries(
-        directory->tree(),
+    visit(
         [&](std::string_view name, const Entry &entry)
         {
             if (name.starts_with(prefix) && name.ends_with(suffix))
             {
-                auto contents = read_contents(archive, directory.value(), entry);
+                auto contents = read_contents(entry);
                 if (!contents)
                 {
                     error = std::move(contents.error());
@@ -208,6 +135,57 @@ read_vpk_files(const std::filesystem::path &archive, std::string_view prefix, st
     }
 
     return files;
+}
+
+std::optional<Vpk::Entry> Vpk::read_entry(ByteReader &tree)
+{
+    // Skip the checksum.
+    tree.read<std::uint32_t>();
+
+    auto  preload_size = tree.read<std::uint16_t>();
+    Entry entry{};
+    entry.archive = tree.read<std::uint16_t>();
+    entry.offset  = tree.read<std::uint32_t>();
+    entry.size    = tree.read<std::uint32_t>();
+
+    // Always the same, to mark the end.
+    tree.read<std::uint16_t>();
+
+    entry.preload = tree.read_bytes(preload_size);
+
+    return tree.is_valid() ? std::optional{entry} : std::nullopt;
+}
+
+std::expected<std::string, std::string> Vpk::read_contents(const Entry &entry) const
+{
+    std::string contents{entry.preload};
+    if (entry.size == 0)
+    {
+        return contents;
+    }
+
+    auto          data_path   = m_path;
+    std::uint64_t data_offset = entry.offset;
+    if (entry.archive == VPK_STORED_IN_DIRECTORY)
+    {
+        data_offset += m_data_start;
+    }
+    else
+    {
+        // `name_dir.vpk` keeps its data in `name_000.vpk`, `name_001.vpk` and so on.
+        auto stem = m_path.stem().native();
+        stem.resize(stem.size() - std::string_view{"dir"}.size());
+        data_path.replace_filename(stem);
+        data_path += std::format("{:03}.vpk", entry.archive);
+    }
+
+    auto data = read_file(data_path, data_offset, entry.size);
+    if (!data)
+    {
+        return data;
+    }
+
+    return contents + data.value();
 }
 
 } // namespace source_dsp

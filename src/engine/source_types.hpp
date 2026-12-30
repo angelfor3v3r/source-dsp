@@ -32,7 +32,10 @@ struct ProcessorEntry
 {
     std::int32_t          type{};
     std::array<float, 16> params{};
-    std::uint8_t          m_pad_00[52]{}; // 68
+    std::uint8_t          m_pad_00[44]{}; // 68
+
+    // What it remembers while it plays. Every type has its own struct for this.
+    std::byte *state{};
 };
 
 // A preset in there. Half-Life: Alyx still has the names of the members in its `soundstacks_mixgraph.vmix_c`.
@@ -55,6 +58,73 @@ struct PresetEntry
 };
 
 static_assert(sizeof(PresetEntry) == 672);
+
+// The engine's slots, and the parts of a playing effect that hold its sound. These have our own names.
+struct DspSlot
+{
+    std::uint8_t                 m_pad_00[4]{}; // 0
+    std::int32_t                 channel_count{};
+    std::array<PresetEntry *, 5> presets{};       // One for each channel.
+    std::uint8_t                 m_pad_01[112]{}; // 48
+};
+
+static_assert(sizeof(DspSlot) == 160);
+
+struct FilterState
+{
+    std::uint8_t                 m_pad_00[60]{}; // 0
+    std::int32_t                 feedback{};     // 4096 is 1.
+    std::uint8_t                 m_pad_01[44]{}; // 64
+    std::array<std::int32_t, 13> samples{};
+    std::uint8_t                 m_pad_02[16]{}; // 160
+
+    // For steeper filters, which run up to four in a row.
+    std::array<FilterState *, 3> next{};
+};
+
+static_assert(sizeof(FilterState) == 200 && offsetof(FilterState, samples) == 108 && offsetof(FilterState, next) == 176);
+
+struct DelayLine
+{
+    std::uint8_t m_pad_00[8]{}; // 0
+
+    // `samples` has room for one more.
+    std::int32_t length{};
+    std::uint8_t m_pad_01[44]{}; // 12
+
+    // Where the next sample goes. This moves backwards, so older samples come after it.
+    std::int32_t *position{};
+    std::int32_t *samples{};
+    std::uint8_t  m_pad_02[8]{}; // 72
+    FilterState  *filter{};
+};
+
+static_assert(sizeof(DelayLine) == 88 && offsetof(DelayLine, position) == 56 && offsetof(DelayLine, filter) == 80);
+
+// What a pitch shifter keeps. It fills one line with input, and meanwhile plays a copy of the last one that it stretched.
+struct PitchState
+{
+    std::uint8_t  m_pad_00[8]{}; // 0
+    DelayLine    *lines[2]{};
+    std::int32_t *input{};
+    std::int32_t *output{};
+    std::int32_t  input_length{};
+    std::int32_t  output_length{};
+    std::uint8_t  m_pad_30[12]{}; // 48
+    std::int32_t  input_position{};
+
+    // How many samples of `output` it plays for each one of the input, times `ONE`.
+    std::int32_t speed{};
+
+    // `output_position` is a whole number, and this is the rest of it, times `ONE`.
+    std::int32_t output_fraction{};
+    std::int32_t output_position{};
+    std::uint8_t m_pad_4c[20]{}; // 76
+
+    static constexpr std::int64_t ONE = 1 << 20;
+};
+
+static_assert(sizeof(PitchState) == 96 && offsetof(PitchState, input_position) == 60 && offsetof(PitchState, output_position) == 72);
 
 // The start of a `CUtlBuffer`, which holds a file.
 struct CUtlMemory

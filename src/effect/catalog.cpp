@@ -2,6 +2,7 @@
 
 #include "engine/engine.hpp"
 #include "engine/graph_file.hpp"
+#include "engine/library.hpp"
 #include "engine/preset_file.hpp"
 #include "engine/recording.hpp"
 #include "engine/room_code.hpp"
@@ -23,6 +24,7 @@
 #include <filesystem>
 #include <format>
 #include <functional>
+#include <future>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -154,7 +156,7 @@ GameFile read_game_file(const PresetSource &source)
         return {};
     }
 
-    auto text = path.extension() == ".vpk" ? read_vpk_file(path, PRESET_PATH) : read_file(path);
+    auto text = path.extension() == ".vpk" ? Vpk::open(path).and_then([](auto &&vpk) { return vpk.read(PRESET_PATH); }) : read_file(path);
 
     return text ? GameFile{.text = std::move(text.value())} : GameFile{.error = std::move(text.error())};
 }
@@ -187,8 +189,7 @@ bool is_reverb(std::int32_t index, std::string_view name) noexcept
 }
 
 // Reads the recordings of a graph's convolution reverbs from the same file. Everything else doesn't need `reader`, so it can be an error.
-std::expected<void, std::string>
-load_recordings(Graph &graph, const std::filesystem::path &vpk, const std::expected<RecordingReader, std::string> &reader)
+std::expected<void, std::string> load_recordings(Graph &graph, const Vpk &vpk, const std::expected<RecordingReader, std::string> &reader)
 {
     for (auto &&effect : graph.effects)
     {
@@ -203,7 +204,7 @@ load_recordings(Graph &graph, const std::filesystem::path &vpk, const std::expec
         }
 
         // The game's own copy has this added to its name.
-        auto recording = read_vpk_file(vpk, effect.recording_path + "_c").and_then([&](auto &&contents) { return reader->read(contents); });
+        auto recording = vpk.read(effect.recording_path + "_c").and_then([&](auto &&contents) { return reader->read(contents); });
         if (!recording)
         {
             return std::unexpected{std::move(recording.error())};
@@ -228,8 +229,14 @@ GameGraphs read_graphs(const GraphSource &source, std::optional<GraphReader> &re
     constexpr std::string_view PREFIX = "sounds/graphs/";
     constexpr std::string_view SUFFIX = ".vmix_c";
 
-    auto game  = folder.value() / "game";
-    auto files = read_vpk_files(game / source.path, PREFIX, SUFFIX);
+    auto game = folder.value() / "game";
+    auto vpk  = Vpk::open(game / source.path);
+    if (!vpk)
+    {
+        return {.error = std::move(vpk.error())};
+    }
+
+    auto files = vpk->read_all(PREFIX, SUFFIX);
     if (!files)
     {
         return {.error = std::move(files.error())};
@@ -267,7 +274,7 @@ GameGraphs read_graphs(const GraphSource &source, std::optional<GraphReader> &re
                     continue;
                 }
 
-                auto loaded_recordings = load_recordings(graph, game / source.path, recordings);
+                auto loaded_recordings = load_recordings(graph, vpk.value(), recordings);
                 if (loaded_recordings)
                 {
                     graphs.files.emplace_back(identity->first, effect_name, std::move(graph));
@@ -314,7 +321,8 @@ void add_alyx_presets(GameFile &file, std::optional<GraphReader> &reader)
         return;
     }
 
-    auto presets = read_vpk_file(folder.value() / "game" / "hlvr" / "pak01_dir.vpk", "soundstacks/mixgraph.vmix_c")
+    auto presets = Vpk::open(folder.value() / "game" / "hlvr" / "pak01_dir.vpk")
+                       .and_then([](auto &&vpk) { return vpk.read("soundstacks/mixgraph.vmix_c"); })
                        .and_then([&](auto &&contents) { return reader->read_presets(contents); });
     if (presets)
     {
@@ -335,8 +343,14 @@ auto read_rooms()
     }
 
     auto library = RoomLibrary::load(folder.value());
+    if (!library)
+    {
+        return Rooms{.error = std::move(library.error())};
+    }
 
-    return library ? Rooms{.library = std::move(library.value())} : Rooms{.error = std::move(library.error())};
+    auto process = library.value()->start();
+
+    return process ? Rooms{.library = std::move(library.value()), .process = std::move(process.value())} : Rooms{.error = std::move(process.error())};
 }
 
 // Loud, then quiet, then silent, so gates and tails count too.
@@ -657,6 +671,10 @@ std::shared_ptr<Catalog> Catalog::shared()
     }
     else
     {
+        // This mostly waits for the helper program and needs nothing from the other games, so it runs at the same time.
+        auto rooms = std::async(std::launch::async, read_rooms);
+
+        auto      dependency = Library::hold(directory.value() / "tier0.dll");
         GameFiles files{};
         std::ranges::transform(PRESET_SOURCES, files.begin(), read_game_file);
 
@@ -678,7 +696,8 @@ std::shared_ptr<Catalog> Catalog::shared()
             }
 
             add_alyx_presets(files[(std::size_t)PresetGame::HalfLifeAlyx], reader);
-            catalog = std::make_shared<Catalog>(files, directory.value(), graphs, read_rooms());
+            catalog               = std::make_shared<Catalog>(files, directory.value(), graphs, rooms.get());
+            catalog->m_dependency = std::move(dependency);
         }
         else
         {
@@ -703,8 +722,7 @@ Catalog::Catalog(std::string error) noexcept : m_error{std::move(error)}
     m_slots[0].is_listed = true;
 }
 
-Catalog::Catalog(const GameFiles &files, const std::filesystem::path &bin_directory, const GraphFiles &graphs, const Rooms &rooms) :
-    Catalog{std::string{}}
+Catalog::Catalog(const GameFiles &files, const std::filesystem::path &bin_directory, const GraphFiles &graphs, Rooms rooms) : Catalog{std::string{}}
 {
     std::vector<Entry>                    entries{};
     std::map<std::uint64_t, std::int32_t> engine_presets{};
@@ -783,28 +801,14 @@ Catalog::Catalog(const GameFiles &files, const std::filesystem::path &bin_direct
         }
     }
 
-    auto                        &room_error = m_game_errors[(std::size_t)PresetGame::HalfLife];
-    std::unique_ptr<RoomProcess> room_process{};
-    if (rooms.library != nullptr)
+    if (!rooms.error.empty())
     {
-        auto started = rooms.library->start();
-        if (started)
-        {
-            room_process = std::move(started.value());
-        }
-        else
-        {
-            room_error = std::format("Half-Life: {}", started.error());
-        }
-    }
-    else if (!rooms.error.empty())
-    {
-        room_error = std::format("Half-Life: {}", rooms.error);
+        m_game_errors[(std::size_t)PresetGame::HalfLife] = std::format("Half-Life: {}", rooms.error);
     }
 
-    if (room_process != nullptr)
+    if (rooms.process != nullptr)
     {
-        m_rooms                                       = rooms.library;
+        m_rooms                                       = std::move(rooms.library);
         m_has_game[(std::size_t)PresetGame::HalfLife] = true;
 
         // Room 0 is off.
@@ -871,7 +875,7 @@ Catalog::Catalog(const GameFiles &files, const std::filesystem::path &bin_direct
     std::iota(order.begin(), order.end(), 0);
     std::ranges::stable_sort(order, {}, [&](std::size_t entry) { return std::pair{slots[entry] == NOT_FOUND, menu_order(entries[entry].game)}; });
 
-    PresetTester tester{bin_directory, m_rooms.get(), std::move(room_process), entries};
+    PresetTester tester{bin_directory, m_rooms.get(), std::move(rooms.process), entries};
     auto         unique = find_unique(tester, entries, order);
     if (!tester.error().empty())
     {

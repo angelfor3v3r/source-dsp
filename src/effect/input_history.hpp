@@ -32,7 +32,7 @@ public:
     // Changes with every `clear` that had something to forget.
     auto start() const noexcept { return m_start.load(); }
 
-    // Starts at most `block_count` blocks ago. If another thread is going to read them, keep about twice as many, since new ones replace the oldest.
+    // Starts at most `block_count` blocks ago. If another thread is going to read them, keep a few more, since new ones replace the oldest.
     Replay replay(std::size_t block_count) const noexcept;
 
     // How many blocks it hasn't played yet.

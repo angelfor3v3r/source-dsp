@@ -1,6 +1,7 @@
 #include "effect_unit.hpp"
 
 #include "block.hpp"
+#include "engine/engine.hpp"
 #include "fading_slot.hpp"
 
 #include <cmath>
@@ -34,7 +35,7 @@ void EffectUnit::process(Block &block, const Values &values, float mix, std::opt
 
         if (m_has_run)
         {
-            m_slot.start(preset, levels);
+            m_slot.start(preset, levels, DEFAULT_PROCESSOR_ORDER);
         }
         else
         {

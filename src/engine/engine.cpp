@@ -49,6 +49,9 @@ constexpr std::size_t OSCILLATOR_VOLUME = 3;
 
 static_assert(PresetEntry::PROCESSOR_COUNT <= MAX_PROCESSOR_COUNT);
 
+// The most delay lines that an effect has, which is a diffusor's.
+constexpr std::size_t MAX_DELAY_LINES = 16;
+
 // How much memory a console variable takes up.
 constexpr std::size_t CONSOLE_VARIABLE_SIZE = 0x90;
 
@@ -72,6 +75,7 @@ struct DspAddresses
     std::byte               *file_system{};
     std::byte               *preset_count{};
     std::byte               *preset_table{};
+    std::byte               *slots{};
     std::byte               *get_distance_gain{};
     std::byte               *speaker_volumes{};
     std::byte               *listener_right{};
@@ -162,7 +166,11 @@ std::optional<DspAddresses> find_dsp(const Image64 &image)
     DspAddresses addresses{};
     auto        *preset_path = preset_path_uses.front();
     addresses.file_system    = find_target(decode_references(preset_path), ReferenceKind::Load);
-    addresses.preset_count   = find_target(decode_references(find_function_start(preset_failures.front())), ReferenceKind::Compare);
+
+    // This function switches a slot to another preset.
+    auto switching         = decode_references(find_function_start(preset_failures.front()));
+    addresses.preset_count = find_target(switching, ReferenceKind::Compare);
+    addresses.slots        = find_target(switching, ReferenceKind::Address);
 
     // The preset parser stores the entry it just read right after this message.
     addresses.preset_table = find_target(decode_references(parse_errors.front()), ReferenceKind::Load);
@@ -261,6 +269,7 @@ std::optional<DspAddresses> find_dsp(const Image64 &image)
         addresses.file_system,
         addresses.preset_count,
         addresses.preset_table,
+        addresses.slots,
         addresses.get_distance_gain,
         addresses.speaker_volumes,
         addresses.speaker_device,
@@ -278,6 +287,294 @@ std::optional<DspAddresses> find_dsp(const Image64 &image)
     }
 
     return addresses;
+}
+
+// Returns the delay lines of a playing effect. The ones it doesn't have or use are null.
+auto find_delay_lines(const ProcessorEntry &processor) noexcept
+{
+    std::array<DelayLine *, MAX_DELAY_LINES> lines{};
+    auto pointer_at = [](std::byte *state, std::size_t offset) noexcept { return state == nullptr ? nullptr : *(std::byte **)(state + offset); };
+    auto copy_lines = [&](std::size_t offset, std::size_t count) noexcept
+    {
+        for (std::size_t i{}; i < count; ++i)
+        {
+            lines[i] = (DelayLine *)pointer_at(processor.state, offset + i * sizeof(void *));
+        }
+    };
+
+    switch ((ProcessorType)processor.type)
+    {
+    case ProcessorType::Delay:
+    {
+        lines[0] = (DelayLine *)processor.state;
+
+        break;
+    }
+
+    case ProcessorType::Reverb:
+    {
+        copy_lines(24, 12);
+
+        break;
+    }
+
+    // This one has a modulated delay inside of it.
+    case ProcessorType::Chorus:
+    {
+        lines[0] = (DelayLine *)pointer_at(pointer_at(processor.state, 8), 8);
+
+        break;
+    }
+
+    case ProcessorType::Pitch:
+    {
+        copy_lines(8, 2);
+
+        break;
+    }
+
+    case ProcessorType::ModulatedDelay:
+    {
+        copy_lines(8, 1);
+
+        break;
+    }
+
+    case ProcessorType::Diffusor:
+    {
+        copy_lines(72, MAX_DELAY_LINES);
+
+        break;
+    }
+
+    default: break;
+    }
+
+    return lines;
+}
+
+// Returns whether a playing effect looks like the structs say, so copying its sound can't touch anything else.
+bool is_known_processor(const ProcessorEntry &processor) noexcept
+{
+    auto lines = find_delay_lines(processor);
+    switch ((ProcessorType)processor.type)
+    {
+    case ProcessorType::Delay:
+    case ProcessorType::Reverb:
+    case ProcessorType::Chorus:
+    case ProcessorType::ModulatedDelay:
+    case ProcessorType::Diffusor:
+    {
+        if (lines[0] == nullptr)
+        {
+            return false;
+        }
+
+        break;
+    }
+
+    case ProcessorType::Pitch:
+    {
+        auto *pitch = (PitchState *)processor.state;
+        if (lines[0] == nullptr || lines[1] == nullptr || pitch->input != lines[0]->samples || pitch->output != lines[1]->samples)
+        {
+            return false;
+        }
+
+        if (pitch->input_length != lines[0]->length || pitch->output_length <= 0 || pitch->output_length > lines[1]->length)
+        {
+            return false;
+        }
+
+        if (pitch->input_position < 0 || pitch->input_position >= pitch->input_length)
+        {
+            return false;
+        }
+
+        break;
+    }
+
+    case ProcessorType::Filter: return processor.state != nullptr;
+
+    default: return true;
+    }
+
+    return std::ranges::all_of(
+        lines,
+        [](auto &&line)
+        {
+            return line == nullptr
+                || (line->samples != nullptr
+                    && line->length > 0
+                    && line->position >= line->samples
+                    && line->position <= line->samples + line->length);
+        }
+    );
+}
+
+void copy_filter(const FilterState *from, FilterState *to, float volume) noexcept
+{
+    if (from == nullptr || to == nullptr)
+    {
+        return;
+    }
+
+    // How loud a filter stores its samples depends on `feedback`, so they need to change with it or the sound would jump.
+    constexpr auto ONE = 4096.0f;
+
+    auto level = std::max(ONE + (float)to->feedback, 1.0f);
+    auto gain  = volume * (ONE + (float)from->feedback) / level;
+    std::ranges::transform(from->samples, to->samples.begin(), [&](std::int32_t sample) { return (std::int32_t)((float)sample * gain); });
+
+    for (std::size_t i{}; i < from->next.size(); ++i)
+    {
+        copy_filter(from->next[i], to->next[i], volume);
+    }
+}
+
+// Fits everything in a line into one with another length. That changes its pitch, but nothing gets cut off.
+void stretch_delay_line(const DelayLine &from, DelayLine &to, float volume) noexcept
+{
+    auto old_start = (std::int32_t)(from.position - from.samples) + 1;
+    auto new_start = (std::int32_t)(to.position - to.samples) + 1;
+    auto sample_at = [&](std::int32_t age) noexcept { return (float)from.samples[(old_start + age) % (from.length + 1)]; };
+    auto speed     = (float)(from.length - 1) / (float)std::max(to.length - 1, 1);
+    for (std::int32_t age{}; age < to.length; ++age)
+    {
+        auto old_age = (float)age * speed;
+        auto whole   = std::min((std::int32_t)old_age, from.length - 1);
+        auto next    = std::min(whole + 1, from.length - 1);
+        to.samples[(new_start + age) % (to.length + 1)] =
+            (std::int32_t)(std::lerp(sample_at(whole), sample_at(next), old_age - (float)whole) * volume);
+    }
+}
+
+// Copies a line so its echoes keep their timing and pitch. If the new line is shorter, what doesn't fit gets mixed into its start, so no echo gets
+// lost.
+void copy_delay_line(const DelayLine &from, DelayLine &to, float volume, bool is_diffusor) noexcept
+{
+    copy_filter(from.filter, to.filter, volume);
+
+    if (from.length <= 0 || to.length <= 0)
+    {
+        return;
+    }
+
+    if (from.length == to.length && volume == 1.0f)
+    {
+        std::copy_n(from.samples, from.length + 1, to.samples);
+        to.position = to.samples + (from.position - from.samples);
+
+        return;
+    }
+
+    // The sound goes through all of a diffusor's lines in a row, so cutting each of them like below would add up to a click.
+    if (is_diffusor && from.length != to.length)
+    {
+        stretch_delay_line(from, to, volume);
+
+        return;
+    }
+
+    // Cutting off a sound in the middle would click, so it fades there.
+    constexpr std::int32_t FADE_FRAMES = 64;
+
+    // This goes from the newest sample to the oldest, in pieces that don't wrap around in either line.
+    auto old_start = (std::int32_t)(from.position - from.samples) + 1;
+    auto new_start = (std::int32_t)(to.position - to.samples) + 1;
+    auto fade_end  = from.length - 1;
+    for (std::int32_t age{}; age < from.length;)
+    {
+        auto part_age  = age % to.length;
+        auto old_place = (old_start + age) % (from.length + 1);
+        auto new_place = (new_start + part_age) % (to.length + 1);
+        auto count     = std::min({from.length - age, from.length + 1 - old_place, to.length + 1 - new_place, to.length - part_age});
+
+        bool is_fading_in  = age >= to.length && part_age < FADE_FRAMES;
+        bool is_fading_out = from.length != to.length && age >= fade_end - FADE_FRAMES;
+        if (is_fading_in)
+        {
+            count = std::min(count, FADE_FRAMES - part_age);
+        }
+
+        if (from.length != to.length && !is_fading_out)
+        {
+            count = std::min(count, fade_end - FADE_FRAMES - age);
+        }
+
+        auto *old_samples = from.samples + old_place;
+        auto *new_samples = to.samples + new_place;
+        if (is_fading_in || is_fading_out)
+        {
+            for (std::int32_t i{}; i < count; ++i)
+            {
+                auto fade       = std::min({FADE_FRAMES, fade_end - age - i, is_fading_in ? part_age + i : FADE_FRAMES});
+                new_samples[i] += (std::int32_t)((float)old_samples[i] * volume * (float)fade / (float)FADE_FRAMES);
+            }
+        }
+        else
+        {
+            for (std::int32_t i{}; i < count; ++i)
+            {
+                new_samples[i] += (std::int32_t)((float)old_samples[i] * volume);
+            }
+        }
+
+        age += count;
+    }
+
+    if (to.length >= from.length)
+    {
+        return;
+    }
+
+    // In a shorter line, many echoes of a loud sound can end up on top of each other. Together, they shouldn't be louder than before.
+    auto find_peak = [](const DelayLine &line) noexcept
+    {
+        std::int32_t peak{};
+        for (auto &&sample : std::span{line.samples, (std::size_t)line.length + 1})
+        {
+            peak = std::max(peak, std::abs(sample));
+        }
+
+        return (float)peak;
+    };
+
+    auto old_peak = find_peak(from) * volume;
+    auto new_peak = find_peak(to);
+    if (new_peak > old_peak)
+    {
+        for (auto &&sample : std::span{to.samples, (std::size_t)to.length + 1})
+        {
+            sample = (std::int32_t)((float)sample * old_peak / new_peak);
+        }
+    }
+}
+
+// Goes on where the old one was. Its new speed starts with the next copy it makes.
+void copy_pitch(const PitchState &from, PitchState &to, float volume) noexcept
+{
+    // The newest input comes right before the position.
+    auto count = std::min(from.input_position, to.input_length - 1);
+    for (std::int32_t i{}; i < count; ++i)
+    {
+        to.input[i] = (std::int32_t)((float)from.input[from.input_position - count + i] * volume);
+    }
+
+    // A different speed needs a copy with a different length.
+    auto step = (float)from.output_length / (float)to.output_length;
+    for (std::int32_t i{}; i < to.output_length; ++i)
+    {
+        auto place   = (float)i * step;
+        auto whole   = std::min((std::int32_t)place, from.output_length - 1);
+        auto next    = std::min(whole + 1, from.output_length - 1);
+        to.output[i] = (std::int32_t)(std::lerp((float)from.output[whole], (float)from.output[next], place - (float)whole) * volume);
+    }
+
+    auto output_place  = (std::int64_t)count * to.speed;
+    to.input_position  = count;
+    to.output_position = (std::int32_t)(output_place / PitchState::ONE);
+    to.output_fraction = (std::int32_t)(output_place % PitchState::ONE);
 }
 
 } // namespace
@@ -387,6 +684,7 @@ std::expected<void, std::string> Engine::initialize(const std::filesystem::path 
         return std::unexpected{std::format("The engine read {} of {} presets.", m_preset_count, expected_count)};
     }
 
+    m_slots        = (DspSlot *)addresses->slots;
     m_preset_table = *(PresetEntry **)addresses->preset_table;
     std::span entries{m_preset_table, (std::size_t)m_preset_count};
     if (!std::ranges::all_of(
@@ -573,12 +871,154 @@ std::int32_t Engine::allocate(std::int32_t preset)
 {
     ActiveRandomScope random_scope{m_random};
 
-    return m_allocate(preset, 0.0f, 2);
+    auto slot = m_allocate(preset, 0.0f, 2);
+
+    // The engine can run out after the first channel. It still returns the slot then, but crashes when it plays.
+    if (slot != NO_SLOT && std::ranges::contains(m_slots[slot].presets | std::views::take(2), nullptr))
+    {
+        release(slot);
+
+        return NO_SLOT;
+    }
+
+    return slot;
 }
 
 void Engine::release(std::int32_t slot)
 {
     m_release(slot);
+}
+
+bool Engine::knows_slots()
+{
+    bool is_known = true;
+    auto check    = [&]
+    {
+        std::vector<std::int32_t> known_types{};
+        for (std::int32_t preset{}; preset < m_preset_count && is_known; ++preset)
+        {
+            // One preset with each type of effect is enough.
+            auto &entry      = m_preset_table[preset];
+            auto  processors = std::span{entry.processors}.first((std::size_t)entry.processor_count);
+            if (std::ranges::all_of(processors, [&](auto &&processor) { return std::ranges::contains(known_types, processor.type); }))
+            {
+                continue;
+            }
+
+            auto slot = allocate(preset);
+            if (slot == NO_SLOT)
+            {
+                is_known = false;
+                break;
+            }
+
+            auto &playing = m_slots[slot];
+            is_known      = playing.channel_count == 2;
+            for (std::size_t channel{}; channel < 2 && is_known; ++channel)
+            {
+                auto *copy = playing.presets[channel];
+                is_known   = copy != nullptr && copy->processor_count == entry.processor_count;
+                for (std::size_t i{}; i < processors.size() && is_known; ++i)
+                {
+                    is_known = copy->processors[i].type == processors[i].type && is_known_processor(copy->processors[i]);
+                    known_types.emplace_back(processors[i].type);
+                }
+            }
+
+            release(slot);
+        }
+
+        return true;
+    };
+
+    // A crash skips the inner scopes, so this one restores the random generator.
+    ActiveRandomScope random_scope{m_random};
+    if (!run_guarded(check))
+    {
+        m_has_crashed = true;
+
+        return false;
+    }
+
+    restart_random();
+
+    return is_known;
+}
+
+bool Engine::copy_sound(std::int32_t old_slot, std::int32_t new_slot, const ProcessorOrder &sources, float volume) noexcept
+{
+    if (old_slot == NO_SLOT || new_slot == NO_SLOT)
+    {
+        return false;
+    }
+
+    auto &from       = m_slots[old_slot];
+    auto &to         = m_slots[new_slot];
+    auto  has_echoes = [](const ProcessorEntry &processor) noexcept
+    {
+        auto type = (ProcessorType)processor.type;
+
+        return type != ProcessorType::Diffusor && type != ProcessorType::Pitch && find_delay_lines(processor)[0] != nullptr;
+    };
+    auto *playing = from.presets[0];
+    if (playing == nullptr || std::ranges::none_of(playing->processors | std::views::take(playing->processor_count), has_echoes))
+    {
+        return false;
+    }
+
+    bool has_copied = false;
+    for (std::size_t channel{}; channel < (std::size_t)std::min(from.channel_count, to.channel_count); ++channel)
+    {
+        auto *old_preset = from.presets[channel];
+        auto *new_preset = to.presets[channel];
+        if (old_preset == nullptr || new_preset == nullptr)
+        {
+            continue;
+        }
+
+        for (std::size_t i{}; i < (std::size_t)new_preset->processor_count; ++i)
+        {
+            if (sources[i] >= old_preset->processor_count)
+            {
+                continue;
+            }
+
+            auto &old_processor = old_preset->processors[sources[i]];
+            auto &new_processor = new_preset->processors[i];
+            if (old_processor.type != new_processor.type || old_processor.state == nullptr || new_processor.state == nullptr)
+            {
+                continue;
+            }
+
+            if ((ProcessorType)new_processor.type == ProcessorType::Filter)
+            {
+                copy_filter((FilterState *)old_processor.state, (FilterState *)new_processor.state, volume);
+
+                continue;
+            }
+
+            if ((ProcessorType)new_processor.type == ProcessorType::Pitch)
+            {
+                copy_pitch(*(PitchState *)old_processor.state, *(PitchState *)new_processor.state, volume);
+
+                continue;
+            }
+
+            bool is_diffusor = (ProcessorType)new_processor.type == ProcessorType::Diffusor;
+            auto old_lines   = find_delay_lines(old_processor);
+            auto new_lines   = find_delay_lines(new_processor);
+            for (std::size_t j{}; j < old_lines.size(); ++j)
+            {
+                if (old_lines[j] != nullptr && new_lines[j] != nullptr)
+                {
+                    copy_delay_line(*old_lines[j], *new_lines[j], volume, is_diffusor);
+                    has_copied = true;
+                }
+            }
+        }
+    }
+
+    return has_copied;
 }
 
 void Engine::process(std::int32_t slot, std::span<StereoSample> frames)
@@ -591,13 +1031,22 @@ bool Engine::try_preset(std::int32_t preset, std::span<StereoSample> frames)
 {
     constexpr std::size_t BLOCK_SIZE = 512;
 
+    // Not fitting isn't a crash, so the engine can still shut down normally then.
+    bool works{};
     auto play = [&]
     {
-        auto slot        = allocate(preset);
-        auto second_slot = slot == NO_SLOT ? NO_SLOT : allocate(preset);
+        auto slot = allocate(preset);
+        if (slot == NO_SLOT)
+        {
+            return true;
+        }
+
+        auto second_slot = allocate(preset);
         if (second_slot == NO_SLOT)
         {
-            return false;
+            release(slot);
+
+            return true;
         }
 
         for (std::size_t i{}; i < frames.size(); i += BLOCK_SIZE)
@@ -607,6 +1056,7 @@ bool Engine::try_preset(std::int32_t preset, std::span<StereoSample> frames)
 
         release(second_slot);
         release(slot);
+        works = true;
 
         return true;
     };
@@ -615,7 +1065,7 @@ bool Engine::try_preset(std::int32_t preset, std::span<StereoSample> frames)
     ActiveRandomScope random_scope{m_random};
     m_has_crashed = !run_guarded(play);
 
-    return !m_has_crashed;
+    return works;
 }
 
 void Engine::upsample(std::span<StereoSample> frames, UpsampleMemory &memory)

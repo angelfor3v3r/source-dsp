@@ -190,6 +190,12 @@ TEST_F(RoomTest, KeepsItsTailWhenAKnobMoves)
     EXPECT_GT(count_kept_tails(*m_effect, m_slots), 0u);
 }
 
+// We found that moving a knob cut off the echoes of everything that played more than two seconds ago.
+TEST_F(RoomTest, KeepsOldEchoesWhenAKnobMoves)
+{
+    EXPECT_GT(count_kept_echoes(*m_effect, m_slots), 0u);
+}
+
 TEST_F(RoomTest, KeepsPlayingWhenAHelperCrashes)
 {
     // Its echoes are still there long after the sound stops.

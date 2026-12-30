@@ -2,6 +2,7 @@
 
 #include "engine/engine.hpp"
 #include "engine/graph_file.hpp"
+#include "engine/library.hpp"
 #include "engine/room_process.hpp"
 #include "engine/vmix.hpp"
 #include "presets.hpp"
@@ -120,6 +121,9 @@ struct Rooms
 {
     std::shared_ptr<RoomLibrary> library{};
 
+    // A running helper, for trying the rooms out.
+    std::unique_ptr<RoomProcess> process{};
+
     // Why the rooms of an installed game can't be used.
     std::string error{};
 };
@@ -133,7 +137,7 @@ public:
     static std::shared_ptr<Catalog> shared();
 
     // Listens to the presets with the engine in `bin_directory`.
-    Catalog(const GameFiles &files, const std::filesystem::path &bin_directory, const GraphFiles &graphs = {}, const Rooms &rooms = {});
+    Catalog(const GameFiles &files, const std::filesystem::path &bin_directory, const GraphFiles &graphs = {}, Rooms rooms = {});
 
     explicit Catalog(std::string error) noexcept;
 
@@ -164,6 +168,9 @@ public:
     FoundPreset find(const PresetIdentity &identity) const;
 
 private:
+    // Keeps the engine's `tier0.dll` loaded. It takes a while to start, and it could start again for every engine and recording reader.
+    Library m_dependency{};
+
     std::string                                m_error{};
     std::string                                m_preset_text{};
     std::shared_ptr<RoomLibrary>               m_rooms{};

@@ -41,7 +41,7 @@ protected:
         }
 
         m_bin_directory = folder.value() / "bin" / "x64";
-        auto text       = read_vpk_file(folder.value() / "tf" / "tf2_misc_dir.vpk", "scripts/dsp_presets.txt");
+        auto text = Vpk::open(folder.value() / "tf" / "tf2_misc_dir.vpk").and_then([](auto &&vpk) { return vpk.read("scripts/dsp_presets.txt"); });
         ASSERT_TRUE(text) << text.error();
         auto presets = parse_presets(text.value());
         ASSERT_TRUE(presets);

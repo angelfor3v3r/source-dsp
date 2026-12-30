@@ -20,6 +20,9 @@ public:
     // game. `own_dependency` names one that has to come from the folder anyway. This is slow and allocates, so never call it on an audio thread.
     [[nodiscard]] static std::expected<Library, std::string> load(const std::filesystem::path &original_path, std::string_view own_dependency = {});
 
+    // Loads the file itself instead of a copy, only to keep it loaded. If this fails, the DLLs that need it still load it themselves.
+    static Library hold(const std::filesystem::path &path) noexcept;
+
     ~Library();
 
     Library(Library &&other) noexcept;

@@ -20,6 +20,7 @@
 #include <memory>
 #include <span>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <thread>
 #include <utility>
@@ -86,7 +87,7 @@ protected:
 
     void add_presets(std::string name, const std::filesystem::path &archive)
     {
-        auto text = read_vpk_file(archive, "scripts/dsp_presets.txt");
+        auto text = Vpk::open(archive).and_then([](auto &&vpk) { return vpk.read("scripts/dsp_presets.txt"); });
         ASSERT_TRUE(text) << text.error();
         m_preset_files.emplace_back(std::move(name), std::move(text.value()));
     }
@@ -347,6 +348,43 @@ TEST_F(EngineTest, ChangesParametersForNewSlots)
 
             engine->release(slot);
         }
+    }
+}
+
+// Adding long delays to a big preset could crash the plugin.
+TEST_F(EngineTest, RefusesPresetsThatOnlyFitOnce)
+{
+    // The engine only has a fixed number of delays, and a second slot with all of these doesn't get enough.
+    constexpr std::string_view REVERB = "{ RVA 240 50 12 0.97 2.4 1600 1 0 2 0 0 0 0 0 0 0.3 }";
+    constexpr std::string_view DELAY  = "{ DLY PLAIN 1000 0.9 1.0 LP 4000 0 LO 0 0 0 }";
+
+    PresetFile presets{
+        .name = "test",
+        .text = std::format("{{ 0 LINEAR 1 1 0 0 0 0 {{ 0 0 0 0 }} }}\n{{ 1 LINEAR 1 1 0 0 0 0 {0} {0} {1} {1} {1} }}\n", REVERB, DELAY),
+    };
+    for (auto &&game : m_games)
+    {
+        SCOPED_TRACE(game.name);
+
+        auto engine = load(game, presets);
+        ASSERT_NE(engine, nullptr);
+
+        auto slot = engine->allocate(1);
+        EXPECT_GE(slot, 0);
+        EXPECT_EQ(engine->allocate(1), -1);
+
+        // A slot that didn't fit leaves the sound alone.
+        std::vector<StereoSample> audio(BLOCK_FRAMES, {.left = 1000, .right = -1000});
+        engine->process(-1, audio);
+        EXPECT_TRUE(std::ranges::all_of(audio, [](auto &&frame) { return frame.left == 1000 && frame.right == -1000; }));
+
+        engine->release(slot);
+        EXPECT_FALSE(engine->try_preset(1, audio));
+
+        // It has to give back the slot that did fit.
+        slot = engine->allocate(1);
+        EXPECT_GE(slot, 0);
+        engine->release(slot);
     }
 }
 

@@ -194,10 +194,19 @@ public:
 
     auto preset_count() const noexcept { return m_preset_count; }
 
-    // Returns a stereo DSP slot. The engine crashes when it runs out of delays and filters. The heaviest presets only fit twice in stereo.
+    // Returns a stereo DSP slot, or -1 if there's no room for both channels. That's fine to use, but it doesn't change the sound. The engine can also
+    // crash when it runs out of delays and filters. The heaviest presets only fit twice in stereo.
     [[nodiscard]] std::int32_t allocate(std::int32_t preset);
 
     void release(std::int32_t slot);
+
+    // Returns whether this engine's slots are like the ones that `copy_sound` knows. This starts some of the presets, so they all have to work.
+    [[nodiscard]] bool knows_slots();
+
+    // Copies the echoes and tails of a slot to one that hasn't played yet, `volume` times as loud. For each effect of the new slot, `sources` has its
+    // place in the old one, and effects that weren't in there start silent. Returns false if there's nothing long enough to copy. Filters, diffusors
+    // and pitch shifters alone don't count, since a second of old input is all they need to sound right.
+    bool copy_sound(std::int32_t old_slot, std::int32_t new_slot, const ProcessorOrder &sources, float volume) noexcept;
 
     // Changes a preset in the loaded file. A slot copies its preset when it starts, so slots already using it keep their sound.
     void set_parameter(std::int32_t preset, std::int32_t processor, std::int32_t parameter, float value) noexcept;
@@ -261,6 +270,7 @@ private:
     std::int32_t  m_preset_count{};
     bool          m_has_crashed{};
     PresetEntry  *m_preset_table{};
+    DspSlot      *m_slots{};
 
     ShutDownFn          m_shut_down{};
     AllocateDspFn       m_allocate{};
