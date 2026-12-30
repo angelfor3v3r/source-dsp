@@ -39,10 +39,9 @@ std::optional<std::vector<FilePreset>> parse_presets(std::string_view source)
     constexpr std::string_view SPACES   = " \t\r\n";
     constexpr std::string_view BRACKETS = "{}()";
     constexpr std::string_view WORD_END = " \t\r\n{}()\"";
-
-    std::vector<FilePreset> presets{};
-    std::int32_t            depth{};
-    bool                    needs_number{};
+    std::vector<FilePreset>    presets{};
+    std::int32_t               depth{};
+    bool                       needs_number{};
     for (std::size_t i{}; i < source.size();)
     {
         auto rest = source.substr(i);
@@ -182,8 +181,7 @@ bool is_supported(const FilePreset &preset)
     };
 
     constexpr std::ptrdiff_t MAX_VALUES = 16;
-
-    std::ptrdiff_t effect_count{};
+    std::ptrdiff_t           effect_count{};
     for (auto word = words.begin() + HEADER_SIZE; word != words.end(); ++effect_count)
     {
         auto end = std::find(word, words.end(), "}");

@@ -49,6 +49,12 @@ std::size_t convert_with_replacement(
     return (std::size_t)(position - output);
 }
 
+// Streams don't say why they fail, but the system leaves the reason in `errno`.
+auto describe_failure(std::string_view action, std::string_view name) noexcept
+{
+    return std::format("Couldn't {} `{}`: {}.", action, name, std::generic_category().message(errno));
+}
+
 } // namespace
 
 std::size_t convert_characters(std::string_view text, char16_t *output) noexcept
@@ -123,10 +129,8 @@ std::string file_name(const std::filesystem::path &path) noexcept
 
 std::expected<std::string, std::string> read_file(const std::filesystem::path &path, std::uint64_t offset, std::optional<std::size_t> size)
 {
-    // Streams don't say why they fail, but the system leaves the reason in `errno`.
     auto name = file_name(path);
-    auto fail = [&](std::string_view action) noexcept
-    { return std::unexpected{std::format("Couldn't {} `{}`: {}.", action, name, std::generic_category().message(errno))}; };
+    auto fail = [&](std::string_view action) noexcept { return std::unexpected{describe_failure(action, name)}; };
 
     errno = 0;
     std::ifstream stream{path, std::ios::binary};
@@ -169,6 +173,20 @@ std::expected<std::string, std::string> read_file(const std::filesystem::path &p
     }
 
     return contents;
+}
+
+std::expected<void, std::string> write_file(const std::filesystem::path &path, std::string_view contents)
+{
+    errno = 0;
+    std::ofstream stream{path, std::ios::binary};
+    stream.write(contents.data(), (std::streamsize)contents.size());
+    stream.close();
+    if (!stream)
+    {
+        return std::unexpected{describe_failure("write", file_name(path))};
+    }
+
+    return {};
 }
 
 } // namespace source_dsp

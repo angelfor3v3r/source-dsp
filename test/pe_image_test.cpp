@@ -201,9 +201,8 @@ TEST(PeImageTest, FindsWhereTextIsUsed)
     auto    is_used = [&](auto &&text, auto *function, bool include_null_terminator = true)
     {
         constexpr std::ptrdiff_t MAX_SIZE = 64;
-
-        auto [uses] = image.find_string_uses({text}, include_null_terminator);
-        auto *start = (std::byte *)function;
+        auto [uses]                       = image.find_string_uses({text}, include_null_terminator);
+        auto *start                       = (std::byte *)function;
 
         return std::ranges::any_of(uses, [&](auto &&use) { return use > start && use - start < MAX_SIZE; });
     };
@@ -230,7 +229,6 @@ TEST(PeImageTest, FindsWhereTextIsUsed)
 TEST(PeImageTest, FindsUsesWithBytesAfterTheDistance)
 {
     constexpr std::ptrdiff_t MAX_SIZE = 64;
-
     ASSERT_TRUE(compare_text());
 
     Image64 image{GetModuleHandle(nullptr)};
@@ -243,7 +241,6 @@ TEST(PeImageTest, FindsUsesWithBytesAfterTheDistance)
 TEST(PeImageTest, IgnoresBytesThatOnlyLookLikeAUse)
 {
     constexpr std::ptrdiff_t MAX_SIZE = 64;
-
     look_like_a_use();
 
     Image64 image{GetModuleHandle(nullptr)};
@@ -384,8 +381,7 @@ TEST(PeImageTest, SearchesA32BitDll)
 TEST(PeImageTest, FindsWhereA32BitDllUsesText)
 {
     constexpr auto TEXT = "a text to look for";
-
-    auto file = read_file(SOURCE_DSP_SCANNED_DLL);
+    auto           file = read_file(SOURCE_DSP_SCANNED_DLL);
     ASSERT_TRUE(file.has_value());
 
     auto original = Image32::load(file.value());

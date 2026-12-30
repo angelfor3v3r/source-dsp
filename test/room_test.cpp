@@ -128,8 +128,7 @@ TEST_F(RoomTest, IsAsLateAsItSays)
 
     constexpr std::size_t FRAME_COUNT = BLOCK_FRAMES * 12;
     constexpr std::size_t PULSE_FRAME = 1000;
-
-    std::vector<float> audio(FRAME_COUNT);
+    std::vector<float>    audio(FRAME_COUNT);
     for (std::size_t i{}; i < FRAME_COUNT; ++i)
     {
         constexpr auto PULSE_WIDTH = 20.0;
@@ -205,8 +204,7 @@ TEST_F(RoomTest, KeepsPlayingWhenAHelperCrashes)
     auto play = [&](float level)
     {
         constexpr std::size_t FRAME_COUNT = BLOCK_FRAMES * 4;
-
-        std::vector<float> audio(FRAME_COUNT);
+        std::vector<float>    audio(FRAME_COUNT);
         for (std::size_t i{}; i < FRAME_COUNT; ++i)
         {
             audio[i] = level * (float)std::sin((double)i * 0.05);
@@ -219,8 +217,7 @@ TEST_F(RoomTest, KeepsPlayingWhenAHelperCrashes)
     };
 
     constexpr std::size_t PART_COUNT = 20;
-
-    auto has_echo = [&]
+    auto                  has_echo   = [&]
     {
         for (std::size_t i{}; i < PART_COUNT; ++i)
         {

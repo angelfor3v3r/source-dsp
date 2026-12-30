@@ -21,8 +21,7 @@ namespace
 template <std::size_t SIZE>
 auto make_filter() noexcept
 {
-    constexpr auto CENTER = (double)(SIZE - 1) / 2.0;
-
+    constexpr auto          CENTER = (double)(SIZE - 1) / 2.0;
     std::array<float, SIZE> taps{};
     double                  sum{};
     for (std::size_t i{}; i < SIZE; ++i)

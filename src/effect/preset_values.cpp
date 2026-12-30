@@ -228,8 +228,7 @@ auto find_mix_filter_knobs(const ProcessorValues &values) noexcept
 
 auto find_mix_equalizer_knobs(const ProcessorValues &values) noexcept
 {
-    constexpr std::array NAMES{"Band 1"sv, "Band 2"sv, "Band 3"sv, "Band 4"sv, "Band 5"sv, "Band 6"sv, "Band 7"sv, "Band 8"sv};
-
+    constexpr std::array    NAMES{"Band 1"sv, "Band 2"sv, "Band 3"sv, "Band 4"sv, "Band 5"sv, "Band 6"sv, "Band 7"sv, "Band 8"sv};
     std::vector<PresetKnob> knobs{};
     for (std::size_t i{}; i < NAMES.size(); ++i)
     {
@@ -244,10 +243,9 @@ auto find_mix_equalizer_knobs(const ProcessorValues &values) noexcept
 
 auto find_mix_3_band_knobs(const ProcessorValues &values) noexcept
 {
-    constexpr std::array THRESHOLDS{"Low threshold"sv, "Mid threshold"sv, "High threshold"sv};
-    constexpr std::array RATIOS{"Low ratio"sv, "Mid ratio"sv, "High ratio"sv};
-    constexpr std::array VOLUMES{"Low volume"sv, "Mid volume"sv, "High volume"sv};
-
+    constexpr std::array    THRESHOLDS{"Low threshold"sv, "Mid threshold"sv, "High threshold"sv};
+    constexpr std::array    RATIOS{"Low ratio"sv, "Mid ratio"sv, "High ratio"sv};
+    constexpr std::array    VOLUMES{"Low volume"sv, "Mid volume"sv, "High volume"sv};
     std::vector<PresetKnob> knobs{
         {.name = "Low split", .unit = "Hz", .value = 0, .minimum = 20.0f, .maximum = 5000.0f, .is_logarithmic = true},
         {.name = "High split", .unit = "Hz", .value = 1, .minimum = 200.0f, .maximum = 20000.0f, .is_logarithmic = true},

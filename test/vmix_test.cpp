@@ -253,8 +253,7 @@ TEST_F(VMixTest, PlaysTheWholeRecording)
     }
 
     constexpr auto FLAT_KNOBS = std::to_array<std::pair<std::string_view, float>>({{"Volume", 0.0f}, {"Low", 0.0f}, {"Mid", 0.0f}, {"High", 0.0f}});
-
-    std::size_t recording_count{};
+    std::size_t    recording_count{};
     for (auto &&slot : m_slots)
     {
         SCOPED_TRACE(m_catalog->label(slot));

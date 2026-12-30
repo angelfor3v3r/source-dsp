@@ -41,6 +41,7 @@ private:
     {
         std::wstring text{};
         bool         is_heading{};
+        bool         has_submenu{};
     };
 
     struct GdiDeleter

@@ -185,8 +185,7 @@ TEST_F(EffectTest, PlacesEchoes)
 TEST_F(EffectTest, PansEchoes)
 {
     constexpr auto SAMPLE_RATE = 44100.0;
-
-    auto echoes = [&](DelayMode mode, float pan, float left, float right)
+    auto           echoes      = [&](DelayMode mode, float pan, float left, float right)
     {
         auto input = make_silence(SAMPLE_RATE * 2);
         std::fill_n(input[0].begin() + 100, 88, left);
@@ -365,7 +364,6 @@ TEST_F(EffectTest, ChangesPresetsWithoutClicks)
     auto change = [&](std::size_t i) noexcept { m_effect->set({.preset = i % 2 == 0 ? ring : 0, .delay = {}}); };
 
     constexpr auto SINE_STEP = 0.25 * 2.0 * std::numbers::pi * 200.0 / 44100.0;
-
     EXPECT_LT(largest_step(play_sine(*m_effect, 40, 5000, 200.0, change)), SINE_STEP * 1.5);
 }
 
@@ -431,8 +429,7 @@ TEST_F(EffectTest, EveryPresetSoundsDifferent)
 TEST_F(EffectTest, RackEffectsDoTheirJob)
 {
     constexpr std::size_t SOUND_FRAMES = 66150;
-
-    auto input = make_tone(SOUND_FRAMES * 2, SOUND_FRAMES, 0.25f, 440.0);
+    auto                  input        = make_tone(SOUND_FRAMES * 2, SOUND_FRAMES, 0.25f, 440.0);
 
     auto render = [&](const RackSettings &rack)
     {
@@ -510,10 +507,9 @@ TEST_F(EffectTest, RackEffectsDoTheirJob)
 TEST_F(EffectTest, ReverbKeepsItsLevel)
 {
     constexpr std::size_t SOUND_FRAMES = 88200;
-
-    auto   noise = make_silence(SOUND_FRAMES);
-    auto   click = make_silence(SOUND_FRAMES);
-    Random random{};
+    auto                  noise        = make_silence(SOUND_FRAMES);
+    auto                  click        = make_silence(SOUND_FRAMES);
+    Random                random{};
     for (std::size_t i{}; i < SOUND_FRAMES; ++i)
     {
         noise[0][i] = random.next(-0.25f, 0.25f);
@@ -587,10 +583,9 @@ TEST_F(EffectTest, ReverbStaysCleanWhenLoud)
 TEST_F(EffectTest, RackKnobsChangeTheRightThing)
 {
     constexpr std::size_t SOUND_FRAMES = 66150;
-
-    auto   sine  = make_tone(SOUND_FRAMES, SOUND_FRAMES, 0.25f, 440.0);
-    auto   noise = make_silence(SOUND_FRAMES * 2);
-    Random random{};
+    auto                  sine         = make_tone(SOUND_FRAMES, SOUND_FRAMES, 0.25f, 440.0);
+    auto                  noise        = make_silence(SOUND_FRAMES * 2);
+    Random                random{};
     for (std::size_t i{}; i < SOUND_FRAMES; ++i)
     {
         noise[0][i] = random.next(-0.25f, 0.25f);
@@ -608,9 +603,8 @@ TEST_F(EffectTest, RackKnobsChangeTheRightThing)
     auto wobble = [](const std::vector<float> &audio)
     {
         constexpr std::size_t PIECE_FRAMES = 441;
-
-        float total{};
-        auto  previous = peak(std::span{audio}.subspan(22050, PIECE_FRAMES));
+        float                 total{};
+        auto                  previous = peak(std::span{audio}.subspan(22050, PIECE_FRAMES));
         for (std::size_t i = 22050 + PIECE_FRAMES; i + PIECE_FRAMES <= SOUND_FRAMES; i += PIECE_FRAMES)
         {
             auto level  = peak(std::span{audio}.subspan(i, PIECE_FRAMES));
@@ -654,10 +648,9 @@ TEST_F(EffectTest, RackKnobsChangeTheRightThing)
     auto joins = [&](float slice_milliseconds)
     {
         constexpr std::size_t PIECE_FRAMES = 441;
-
-        RackSettings pitch{.has_pitch = true, .semitones = 5.0f, .slice_milliseconds = slice_milliseconds};
-        auto         audio = render(sine, pitch);
-        auto         step  = -2.0 * std::numbers::pi * 440.0 * std::exp2(5.0 / 12.0) / 44100.0;
+        RackSettings          pitch{.has_pitch = true, .semitones = 5.0f, .slice_milliseconds = slice_milliseconds};
+        auto                  audio = render(sine, pitch);
+        auto                  step  = -2.0 * std::numbers::pi * 440.0 * std::exp2(5.0 / 12.0) / 44100.0;
 
         std::complex<double> previous{};
         std::size_t          count{};
@@ -846,8 +839,7 @@ TEST_F(EffectTest, EchoEffectsBuildUpOnTheBeat)
     };
 
     constexpr std::uint32_t SEED_COUNT = 20;
-
-    std::array<Wobble, 4> wobbles{};
+    std::array<Wobble, 4>   wobbles{};
     for (std::uint32_t seed = 1; seed <= SEED_COUNT; ++seed)
     {
         auto wobbly = render(0.0f, 1.0f, 0.0f, 0.5f, seed);
@@ -961,9 +953,8 @@ TEST_F(EffectTest, SoundsTheSameWithEveryBufferSize)
 {
     constexpr std::size_t FRAME_COUNT  = 44800;
     constexpr std::size_t CHANGE_FRAME = 22400;
-
-    auto tone = make_tone(FRAME_COUNT, 24000, 0.25f, 440.0);
-    auto play = [&](std::size_t slot, std::size_t buffer_size)
+    auto                  tone         = make_tone(FRAME_COUNT, 24000, 0.25f, 440.0);
+    auto                  play         = [&](std::size_t slot, std::size_t buffer_size)
     {
         auto output = make_silence(FRAME_COUNT);
         m_effect->prepare(ENGINE_SAMPLE_RATE, {});
@@ -1235,8 +1226,7 @@ TEST_F(EffectTest, ChangesVoiceWithoutGaps)
     };
 
     constexpr std::size_t PART_FRAMES = 4410;
-
-    auto output = play_sine(*m_effect, 80, PART_FRAMES, 220.0, change);
+    auto                  output      = play_sine(*m_effect, 80, PART_FRAMES, 220.0, change);
 
     // The sine itself moves by up to 0.008 per sample, and the codecs add some noise.
     EXPECT_LT(largest_step(output), 0.05f);

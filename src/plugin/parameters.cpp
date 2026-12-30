@@ -35,6 +35,9 @@ namespace
 // Older versions started with the first value, which is never this high.
 constexpr int64 STATE_MARKER = 0x7FFF534453500001;
 
+// What preset files start with. A later version of the format needs another number.
+constexpr int64 PRESET_FILE_MARKER = 0x5344535052450001;
+
 constexpr int32 NO_GAME = -1;
 
 // Older versions saved the presets that come with the engine as Team Fortress 2's.
@@ -45,6 +48,129 @@ auto find_game(int32 game, std::uint64_t fingerprint) noexcept
         && std::ranges::any_of(KNOWN_PRESETS, [&](auto &&preset) { return preset.game == PresetGame::Source && preset.fingerprint == fingerprint; });
 
     return is_moved ? PresetGame::Source : (PresetGame)game;
+}
+
+bool is_game(int32 game) noexcept
+{
+    return game >= 0 && game < (int32)PRESET_GAME_COUNT;
+}
+
+bool read_processors(IBStreamer &streamer, PresetValues &preset_values)
+{
+    int32 processor_count{};
+    if (!streamer.readInt32(processor_count))
+    {
+        return false;
+    }
+
+    for (int32 i{}; i < processor_count; ++i)
+    {
+        ProcessorValues values{};
+        bool            is_off{};
+        if (!streamer.readFloatArray(values.data(), values.size()) || !streamer.readBool(is_off))
+        {
+            return false;
+        }
+
+        // A newer version can have more effects.
+        if (i < (int32)MAX_PROCESSOR_COUNT)
+        {
+            preset_values.processors[(std::size_t)i] = values;
+            preset_values.is_off[(std::size_t)i]     = is_off;
+        }
+    }
+
+    return true;
+}
+
+bool write_processors(IBStreamer &streamer, const PresetValues &preset_values)
+{
+    if (!streamer.writeInt32((int32)MAX_PROCESSOR_COUNT))
+    {
+        return false;
+    }
+
+    for (std::size_t i{}; i < MAX_PROCESSOR_COUNT; ++i)
+    {
+        auto &values = preset_values.processors[i];
+        if (!streamer.writeFloatArray(values.data(), values.size()) || !streamer.writeBool(preset_values.is_off[i]))
+        {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+// Reads which effects were added, and the order of all of them.
+bool read_added(IBStreamer &streamer, PresetValues &preset_values)
+{
+    int32 added_count{};
+    if (!streamer.readInt32(added_count))
+    {
+        return false;
+    }
+
+    for (int32 i{}; i < added_count; ++i)
+    {
+        int32 type{};
+        int32 place{};
+        if (!streamer.readInt32(type) || !streamer.readInt32(place))
+        {
+            return false;
+        }
+
+        if (i < (int32)MAX_PROCESSOR_COUNT)
+        {
+            preset_values.added[(std::size_t)i] = (ProcessorType)type;
+            if (place >= 0 && place < (int32)MAX_PROCESSOR_COUNT)
+            {
+                preset_values.order[(std::size_t)i] = (std::uint8_t)place;
+            }
+        }
+    }
+
+    return true;
+}
+
+bool write_added(IBStreamer &streamer, const PresetValues &preset_values)
+{
+    if (!streamer.writeInt32(MAX_PROCESSOR_COUNT))
+    {
+        return false;
+    }
+
+    for (std::size_t i{}; i < MAX_PROCESSOR_COUNT; ++i)
+    {
+        if (!streamer.writeInt32((int32)preset_values.added[i]) || !streamer.writeInt32(preset_values.order[i]))
+        {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+std::optional<PresetIdentity> read_identity(IBStreamer &streamer)
+{
+    int32  game = NO_GAME;
+    uint64 fingerprint{};
+    if (!streamer.readInt32(game) || !is_game(game) || !streamer.readInt64u(fingerprint))
+    {
+        return {};
+    }
+
+    std::array<char8, 128> name{};
+    streamer.readString8(name.data(), name.size());
+
+    return PresetIdentity{.game = find_game(game, fingerprint), .name = name.data(), .fingerprint = fingerprint};
+}
+
+bool write_identity(IBStreamer &streamer, const PresetIdentity &identity)
+{
+    return streamer.writeInt32((int32)identity.game)
+        && streamer.writeInt64u(identity.fingerprint)
+        && streamer.writeString8(identity.name.c_str(), true) > 0;
 }
 
 } // namespace
@@ -109,13 +235,9 @@ std::optional<PluginState> read_state(IBStream *stream)
         }
     }
 
-    int32                  game = NO_GAME;
-    uint64                 fingerprint{};
-    std::array<char8, 128> name{};
-    if (!is_old && streamer.readInt32(game) && game >= 0 && game < (int32)PRESET_GAME_COUNT && streamer.readInt64u(fingerprint))
+    if (!is_old)
     {
-        streamer.readString8(name.data(), name.size());
-        state.preset = PresetIdentity{.game = find_game(game, fingerprint), .name = name.data(), .fingerprint = fingerprint};
+        state.preset = read_identity(streamer);
     }
 
     int32 edit_count{};
@@ -127,63 +249,22 @@ std::optional<PluginState> read_state(IBStream *stream)
     for (int32 i{}; i < edit_count; ++i)
     {
         PresetEdit edit{};
-        int32      processor_count{};
-        if (!streamer.readInt32(game)
-            || !streamer.readInt64u(edit.fingerprint)
-            || !streamer.readInt32(processor_count)
-            || game < 0
-            || game >= (int32)PRESET_GAME_COUNT)
+        int32      game{};
+        if (!streamer.readInt32(game) || !is_game(game) || !streamer.readInt64u(edit.fingerprint) || !read_processors(streamer, edit.values))
         {
             return state;
         }
 
         edit.game = find_game(game, edit.fingerprint);
-        for (int32 j{}; j < processor_count; ++j)
-        {
-            ProcessorValues values{};
-            bool            is_off{};
-            if (!streamer.readFloatArray(values.data(), values.size()) || !streamer.readBool(is_off))
-            {
-                return state;
-            }
-
-            // A newer version can have more effects.
-            if (j < (int32)MAX_PROCESSOR_COUNT)
-            {
-                edit.values.processors[(std::size_t)j] = values;
-                edit.values.is_off[(std::size_t)j]     = is_off;
-            }
-        }
-
         state.edits.emplace_back(edit);
     }
 
     // Older versions don't have this part.
     for (auto &&edit : state.edits)
     {
-        int32 added_count{};
-        if (!streamer.readInt32(added_count))
+        if (!read_added(streamer, edit.values))
         {
-            return state;
-        }
-
-        for (int32 i{}; i < added_count; ++i)
-        {
-            int32 type{};
-            int32 place{};
-            if (!streamer.readInt32(type) || !streamer.readInt32(place))
-            {
-                return state;
-            }
-
-            if (i < (int32)MAX_PROCESSOR_COUNT)
-            {
-                edit.values.added[(std::size_t)i] = (ProcessorType)type;
-                if (place >= 0 && place < (int32)MAX_PROCESSOR_COUNT)
-                {
-                    edit.values.order[(std::size_t)i] = (std::uint8_t)place;
-                }
-            }
+            break;
         }
     }
 
@@ -207,72 +288,52 @@ bool write_state(IBStream *stream, const PluginState &state)
         }
     }
 
-    if (!state.preset)
-    {
-        if (!streamer.writeInt32(NO_GAME))
-        {
-            return false;
-        }
-    }
-    else
-    {
-        if (!streamer.writeInt32((int32)state.preset->game)
-            || !streamer.writeInt64u(state.preset->fingerprint)
-            || streamer.writeString8(state.preset->name.c_str(), true) <= 0)
-        {
-            return false;
-        }
-    }
-
-    if (!streamer.writeInt32((int32)state.edits.size()))
+    if (!(state.preset ? write_identity(streamer, state.preset.value()) : streamer.writeInt32(NO_GAME))
+        || !streamer.writeInt32((int32)state.edits.size()))
     {
         return false;
     }
 
-    bool has_values = std::ranges::all_of(
-        state.edits,
-        [&](const PresetEdit &edit)
-        {
-            if (!streamer.writeInt32((int32)edit.game) || !streamer.writeInt64u(edit.fingerprint) || !streamer.writeInt32((int32)MAX_PROCESSOR_COUNT))
-            {
-                return false;
-            }
+    auto write_edit = [&](const PresetEdit &edit)
+    { return streamer.writeInt32((int32)edit.game) && streamer.writeInt64u(edit.fingerprint) && write_processors(streamer, edit.values); };
 
-            for (std::size_t i{}; i < MAX_PROCESSOR_COUNT; ++i)
-            {
-                auto &values = edit.values.processors[i];
-                if (!streamer.writeFloatArray(values.data(), values.size()) || !streamer.writeBool(edit.values.is_off[i]))
-                {
-                    return false;
-                }
-            }
+    // What was added comes last, because older versions stop reading there.
+    return std::ranges::all_of(state.edits, write_edit)
+        && std::ranges::all_of(state.edits, [&](const PresetEdit &edit) { return write_added(streamer, edit.values); });
+}
 
-            return true;
-        }
-    );
+std::optional<SavedPreset> read_preset(IBStream *stream)
+{
+    IBStreamer streamer{stream, kLittleEndian};
+    int64      marker{};
+    if (!streamer.readInt64(marker) || marker != PRESET_FILE_MARKER)
+    {
+        return {};
+    }
 
-    // This comes last, because older versions stop reading here.
-    return has_values
-        && std::ranges::all_of(
-               state.edits,
-               [&](const PresetEdit &edit)
-               {
-                   if (!streamer.writeInt32(MAX_PROCESSOR_COUNT))
-                   {
-                       return false;
-                   }
+    auto identity = read_identity(streamer);
+    if (!identity)
+    {
+        return {};
+    }
 
-                   for (std::size_t i{}; i < MAX_PROCESSOR_COUNT; ++i)
-                   {
-                       if (!streamer.writeInt32((int32)edit.values.added[i]) || !streamer.writeInt32(edit.values.order[i]))
-                       {
-                           return false;
-                       }
-                   }
+    SavedPreset preset{.identity = std::move(identity.value())};
+    if (!read_processors(streamer, preset.values) || !read_added(streamer, preset.values))
+    {
+        return {};
+    }
 
-                   return true;
-               }
-        );
+    return preset;
+}
+
+bool write_preset(IBStream *stream, const SavedPreset &preset)
+{
+    IBStreamer streamer{stream, kLittleEndian};
+
+    return streamer.writeInt64(PRESET_FILE_MARKER)
+        && write_identity(streamer, preset.identity)
+        && write_processors(streamer, preset.values)
+        && write_added(streamer, preset.values);
 }
 
 std::optional<PresetChange> read_preset_message(Vst::IMessage *message)

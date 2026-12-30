@@ -212,4 +212,7 @@ private:
 // `size`, starting past the end returns an empty string.
 std::expected<std::string, std::string> read_file(const std::filesystem::path &path, std::uint64_t offset = 0, std::optional<std::size_t> size = {});
 
+// Writes exactly these bytes, and replaces the file if there already is one. The error says which file it was and why.
+std::expected<void, std::string> write_file(const std::filesystem::path &path, std::string_view contents);
+
 } // namespace source_dsp

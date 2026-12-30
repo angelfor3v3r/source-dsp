@@ -162,7 +162,7 @@ void MenuTheme::style(HMENU menu) noexcept
         std::array<wchar_t, 128> text{};
         MENUITEMINFO             info{};
         info.cbSize     = sizeof(info);
-        info.fMask      = MIIM_STRING | MIIM_FTYPE | MIIM_STATE;
+        info.fMask      = MIIM_STRING | MIIM_FTYPE | MIIM_STATE | MIIM_SUBMENU;
         info.dwTypeData = text.data();
         info.cch        = text.size();
         GetMenuItemInfo(menu, i, TRUE, &info);
@@ -179,7 +179,7 @@ void MenuTheme::style(HMENU menu) noexcept
         SetMenuItemInfo(menu, i, TRUE, &info);
 
         // VSTGUI makes a heading a disabled item.
-        m_items.emplace_back(text.data(), (info.fState & MFS_DISABLED) != 0);
+        m_items.emplace_back(text.data(), (info.fState & MFS_DISABLED) != 0, info.hSubMenu != nullptr);
     }
 
     split(menu);
@@ -328,12 +328,13 @@ void MenuTheme::draw(const DRAWITEMSTRUCT &drawn) const noexcept
     SetBkMode(dc, TRANSPARENT);
     SetTextColor(dc, text);
 
-    auto draw_text = [&](const std::wstring &string, HGDIOBJ font, int indent) noexcept
+    auto draw_text = [&](const std::wstring &string, HGDIOBJ font, int indent, UINT side = DT_LEFT) noexcept
     {
-        auto area  = drawn.rcItem;
-        area.left += scale(indent);
+        auto area   = drawn.rcItem;
+        area.left  += scale(indent);
+        area.right -= scale(MARK_INDENT);
         SelectObject(dc, font);
-        DrawText(dc, string.data(), (int)string.size(), &area, DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
+        DrawText(dc, string.data(), (int)string.size(), &area, DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | side);
     };
 
     bool is_checked = (drawn.itemState & ODS_CHECKED) != 0;
@@ -344,7 +345,18 @@ void MenuTheme::draw(const DRAWITEMSTRUCT &drawn) const noexcept
     }
 
     draw_text(item.text, m_font.get(), item.is_heading ? HEADING_INDENT : ITEM_INDENT);
+    if (item.has_submenu)
+    {
+        // Marlett's arrow.
+        draw_text(L"8", m_symbol_font.get(), 0, DT_RIGHT);
+    }
+
     RestoreDC(dc, state);
+    if (item.has_submenu)
+    {
+        // Windows draws its own arrow after this, in a color that doesn't fit.
+        ExcludeClipRect(dc, drawn.rcItem.left, drawn.rcItem.top, drawn.rcItem.right, drawn.rcItem.bottom);
+    }
 }
 
 LRESULT MenuTheme::find_letter(HMENU menu, wchar_t letter) const noexcept

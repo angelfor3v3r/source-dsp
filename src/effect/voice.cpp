@@ -49,13 +49,12 @@ auto make_filters() noexcept
         double sum{};
         for (std::size_t j{}; j < SIZE; ++j)
         {
-            constexpr auto CUTOFF = 3600.0 / 22050.0;
-
-            auto half      = SIZE / 2.0;
-            auto position  = (double)j - (half - 1.0) - (double)i / LOWER_SIZE;
-            auto tap       = lowpass_tap(position, CUTOFF, half);
-            filters[i][j]  = (float)tap;
-            sum           += tap;
+            constexpr auto CUTOFF    = 3600.0 / 22050.0;
+            auto           half      = SIZE / 2.0;
+            auto           position  = (double)j - (half - 1.0) - (double)i / LOWER_SIZE;
+            auto           tap       = lowpass_tap(position, CUTOFF, half);
+            filters[i][j]            = (float)tap;
+            sum                     += tap;
         }
 
         for (auto &&tap : filters[i])

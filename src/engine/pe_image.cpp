@@ -80,10 +80,8 @@ auto undecorate(std::string_view decorated) noexcept
 auto simplify_name(std::string_view name)
 {
     constexpr std::array KEYWORDS{"class "sv, "struct "sv, "union "sv, "enum "sv, "__ptr64"sv, " __ptr64"sv};
-
-    auto is_word = [](std::uint8_t character) noexcept { return std::isalnum(character) != 0 || character == '_'; };
-
-    std::string simple{};
+    auto                 is_word = [](std::uint8_t character) noexcept { return std::isalnum(character) != 0 || character == '_'; };
+    std::string          simple{};
     while (!name.empty())
     {
         bool is_after_word = !simple.empty() && is_word(simple.back());
@@ -901,8 +899,7 @@ std::vector<Instruction32> Image32::decode(std::uint32_t address) const noexcept
         [&](auto &&decoded) noexcept
         {
             constexpr std::size_t MAX_INSTRUCTIONS = 2000;
-
-            auto &info = decoded.info;
+            auto                 &info             = decoded.info;
             if (instructions.size() == MAX_INSTRUCTIONS || info.mnemonic == ZYDIS_MNEMONIC_INT3)
             {
                 return false;

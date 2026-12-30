@@ -185,9 +185,12 @@ add_library(source_dsp_plugin STATIC
     src/plugin/steam_controls.cpp
     src/plugin/steam_controls.hpp
     src/plugin/theme.cpp
-    src/plugin/theme.hpp)
+    src/plugin/theme.hpp
+    src/plugin/user_presets.cpp
+    src/plugin/user_presets.hpp
+    "${vst3sdk_SOURCE_DIR}/public.sdk/source/common/memorystream.cpp")
 source_dsp_apply_common_config(source_dsp_plugin)
-target_link_libraries(source_dsp_plugin PUBLIC source_dsp_effect sdk vstgui_support comctl32 dwmapi gdi32 shell32 uxtheme)
+target_link_libraries(source_dsp_plugin PUBLIC source_dsp_effect sdk vstgui_support comctl32 comdlg32 dwmapi gdi32 ole32 shell32 uxtheme)
 
 find_package(Git QUIET)
 add_custom_target(source_dsp_version
@@ -249,6 +252,7 @@ if (SOURCE_DSP_BUILD_TESTS)
         src/plugin/parameters.cpp
         src/plugin/processor.cpp
         src/plugin/spectrum.cpp
+        src/plugin/user_presets.cpp
         test/catalog_test.cpp
         test/change_checker_test.cpp
         test/effect_test.cpp
@@ -260,6 +264,7 @@ if (SOURCE_DSP_BUILD_TESTS)
         test/room_test.cpp
         test/spectrum_test.cpp
         test/steam_test.cpp
+        test/user_presets_test.cpp
         test/utility_test.cpp
         test/vmix_test.cpp
         "${vst3sdk_SOURCE_DIR}/public.sdk/source/common/memorystream.cpp"
@@ -271,7 +276,7 @@ if (SOURCE_DSP_BUILD_TESTS)
         PROPERTIES COMPILE_OPTIONS -w)
     source_dsp_apply_common_config(source_dsp_tests)
     target_compile_definitions(source_dsp_tests PRIVATE SOURCE_DSP_SCANNED_DLL="${SOURCE_DSP_SCANNED_DLL}")
-    target_link_libraries(source_dsp_tests PRIVATE source_dsp_effect sdk psapi Zydis::Zydis GTest::gtest_main)
+    target_link_libraries(source_dsp_tests PRIVATE source_dsp_effect sdk comdlg32 ole32 psapi shell32 Zydis::Zydis GTest::gtest_main)
     gtest_discover_tests(source_dsp_tests)
 
     # An outdated layout makes controls change the wrong parameter.

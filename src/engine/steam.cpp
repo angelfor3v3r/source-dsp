@@ -86,8 +86,7 @@ bool is_installed(std::string_view state_flags) noexcept
 {
     constexpr std::uint32_t FULLY_INSTALLED = 4;
     constexpr std::uint32_t SHARED_ONLY     = 64;
-
-    std::uint32_t flags{};
+    std::uint32_t           flags{};
     std::from_chars(state_flags.data(), state_flags.data() + state_flags.size(), flags);
 
     return (flags & (FULLY_INSTALLED | SHARED_ONLY)) == FULLY_INSTALLED;

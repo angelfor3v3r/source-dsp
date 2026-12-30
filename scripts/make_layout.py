@@ -253,10 +253,17 @@ def make_tabs() -> list[View]:
     return [
         label("Drag these to change their order.", 149, 43, 197, "dim-text", visible_when="effects-tab"),
         view(
-            "CCheckBox", "SteamCheckBox", 149, 41, 81, 24, action="compare-preset", visible_when="preset-edited", title="Original",
+            "CCheckBox", "SteamCheckBox", 149, 41, 68, 24, action="compare-preset", visible_when="preset-edited", title="Original",
             tooltip="Plays and shows the preset without your changes. Uncheck it to get them back."
         ),
-        view("CTextButton", "SteamButton", 236, 41, 110, 24, action="reset-preset", visible_when="preset-edited", title="", kick_style="true"),
+        view(
+            "CTextButton", "SteamButton", 219, 41, 40, 24, action="save-preset", visible_when="preset-edited", title="Save", kick_style="true",
+            tooltip="Saves your changes as your own preset. It shows up at the end of the preset menu."
+        ),
+        view(
+            "CTextButton", "SteamButton", 263, 41, 83, 24, action="reset-preset", visible_when="preset-edited", title="", kick_style="true",
+            tooltip="Puts the preset back to the game's own."
+        ),
         LIST_BORDER,
         view("CTextButton", "SteamTab", 12, 43, 64, 26, action="effects-tab", title="Effects", kick_style="true"),
         view(

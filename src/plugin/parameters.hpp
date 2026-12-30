@@ -281,6 +281,19 @@ struct PresetChange
 std::optional<PresetChange> read_preset_message(Steinberg::Vst::IMessage *message);
 void                        write_preset_message(Steinberg::Vst::IMessage *message, const PresetChange &change);
 
+// What a preset file holds: which of the game's presets it's based on, and the changed values.
+struct SavedPreset
+{
+    PresetIdentity identity{};
+    PresetValues   values{};
+
+    bool operator== (const SavedPreset &) const = default;
+};
+
+// Returns nothing if the file is damaged, or from a version that this one doesn't know.
+std::optional<SavedPreset> read_preset(Steinberg::IBStream *stream);
+bool                       write_preset(Steinberg::IBStream *stream, const SavedPreset &preset);
+
 // Selects the slot that the saved preset has now. Returns what to tell the user if it's not the same preset anymore.
 std::string select_saved_preset(PluginState &state, const Catalog &catalog);
 

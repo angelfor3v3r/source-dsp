@@ -54,9 +54,8 @@ std::optional<std::string_view> find_data_block(std::string_view file)
 {
     constexpr std::size_t LIST_OFFSET = 8;
     constexpr std::size_t LIST_COUNT  = 12;
-
-    auto list  = read_value<std::uint32_t>(file, LIST_OFFSET);
-    auto count = read_value<std::uint32_t>(file, LIST_COUNT);
+    auto                  list        = read_value<std::uint32_t>(file, LIST_OFFSET);
+    auto                  count       = read_value<std::uint32_t>(file, LIST_COUNT);
     if (!list || !count)
     {
         return {};
@@ -65,10 +64,9 @@ std::optional<std::string_view> find_data_block(std::string_view file)
     for (std::size_t i{}; i < count.value(); ++i)
     {
         constexpr std::size_t BLOCK_BYTES = 12;
-
-        auto block  = LIST_OFFSET + list.value() + i * BLOCK_BYTES;
-        auto offset = read_value<std::uint32_t>(file, block + 4);
-        auto size   = read_value<std::uint32_t>(file, block + 8);
+        auto                  block       = LIST_OFFSET + list.value() + i * BLOCK_BYTES;
+        auto                  offset      = read_value<std::uint32_t>(file, block + 4);
+        auto                  size        = read_value<std::uint32_t>(file, block + 8);
         if (!offset || !size)
         {
             return {};
@@ -429,9 +427,8 @@ std::expected<std::string, std::string> GraphReader::to_json(std::string_view fi
     {
         constexpr std::int32_t READ_ONLY = 8;
         constexpr KV3ID_t      GENERIC_FORMAT{.name = "generic", .low = 0x469806E97412167C, .high = 0xE73790B53EE6F2AF};
-
-        auto *input  = (CUtlBuffer *)buffer.data();
-        auto *output = (KeyValues3 *)values.data();
+        auto                  *input  = (CUtlBuffer *)buffer.data();
+        auto                  *output = (KeyValues3 *)values.data();
         m_create_buffer(input, data->data(), (std::int32_t)data->size(), READ_ONLY);
 
         return m_load(output, &error, input, GENERIC_FORMAT, "", 0) && m_save(output, &error, &text) && text.m_pString != nullptr;

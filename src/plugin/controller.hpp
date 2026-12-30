@@ -5,6 +5,7 @@
 #include "engine/engine.hpp"
 #include "history.hpp"
 #include "parameters.hpp"
+#include "user_presets.hpp"
 
 #include <base/source/fobject.h>
 #include <pluginterfaces/base/fplatform.h>
@@ -25,6 +26,7 @@
 #include <vstgui/lib/controls/coptionmenu.h>
 #include <vstgui/lib/controls/ctextlabel.h>
 #include <vstgui/lib/controls/icontrollistener.h>
+#include <vstgui/lib/controls/ioptionmenulistener.h>
 #include <vstgui/lib/cpoint.h>
 #include <vstgui/lib/cview.h>
 #include <vstgui/lib/cvstguitimer.h>
@@ -37,6 +39,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <memory>
 #include <string>
 #include <vector>
@@ -76,6 +79,7 @@ class Controller final : public Steinberg::Vst::EditController,
                          public Steinberg::Vst::IDataExchangeReceiver,
                          public VSTGUI::VST3EditorDelegate,
                          public VSTGUI::IControlListener,
+                         public VSTGUI::OptionMenuListenerAdapter,
                          public VSTGUI::IKeyboardHook
 {
 public:
@@ -120,6 +124,12 @@ public:
     // The preset menu reports here for both clicks and arrow keys, and so do the theme, size and display menus and the buttons with an action.
     void valueChanged(VSTGUI::CControl *control) override;
 
+    // Reads the user's presets again before the preset menu opens, since the files can change at any time.
+    void onOptionMenuPrePopup(VSTGUI::COptionMenu *menu) override;
+
+    // Picks the preset here, because VSTGUI only tells `valueChanged` about the main menu and not its submenus.
+    bool onOptionMenuSetPopupResult(VSTGUI::COptionMenu *menu, VSTGUI::COptionMenu *selected_menu, std::int32_t index) override;
+
     // Ctrl+Z, Ctrl+Y and Ctrl+Shift+Z.
     void onKeyboardEvent(VSTGUI::KeyboardEvent &event, VSTGUI::CFrame *frame) override;
 
@@ -155,8 +165,22 @@ private:
     void        edit_order(const EffectOrder &order);
     std::size_t preset_slot();
 
-    // Sorts by game and name. Only the menu is sorted, since hosts store the slots.
+    // Sorts by game and name, with the user's own presets at the end. Only the menu is sorted, since hosts store the slots.
     void fill_preset_menu();
+
+    // The user's presets come after the slots, so theirs start at `PRESET_SLOT_COUNT`. Hosts only see the game's preset they're based on.
+    void pick_preset(std::size_t entry);
+
+    // Asks for a name, and saves the changed preset as a file.
+    void save_preset();
+
+    std::string user_label(const UserPreset &preset) const noexcept;
+
+    // The chosen one's number for `pick_preset`.
+    std::size_t preset_entry();
+
+    // Returns the user's preset that has the same values as this slot does now, or `nullptr`.
+    UserPreset *find_user_preset(std::size_t slot);
 
     // Goes through the menu in its own order, skips the headings and wraps around.
     void step_preset(std::int32_t direction);
@@ -179,8 +203,8 @@ private:
     // The host sees this as a normal edit, so its own undo and automation stay right.
     void apply_step(const HistoryStep &step, double HistoryStep::Parameter::*value, PresetValues HistoryStep::Preset::*values);
 
-    // Puts a `*` after the name of a changed preset.
-    std::string mark_preset(std::size_t slot, std::string text) const;
+    // Puts a `*` after the name of a preset with changes that aren't saved as one of the user's own.
+    std::string mark_preset(std::size_t slot, std::string text);
     void        mark_preset_menu();
 
     // The first click only asks, and the second one resets.
@@ -219,6 +243,15 @@ private:
 
     // The presets whose values were changed. The processor has these too, and it's the one that saves them.
     std::vector<PresetEdit> m_edits{};
+
+    std::vector<UserPreset>                     m_user_presets{};
+    VSTGUI::SharedPointer<VSTGUI::CVSTGUITimer> m_save_timer{};
+
+    // The one that was picked or saved last.
+    std::filesystem::path m_user_preset_path{};
+
+    // Everything in the preset menu in its order, for the buttons next to it.
+    std::vector<std::size_t> m_preset_entries{};
 
     bool m_is_preset_tab_open{};
     bool m_is_games_page_open{};

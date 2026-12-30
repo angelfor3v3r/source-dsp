@@ -228,9 +228,8 @@ GameGraphs read_graphs(const GraphSource &source, std::optional<GraphReader> &re
 
     constexpr std::string_view PREFIX = "sounds/graphs/";
     constexpr std::string_view SUFFIX = ".vmix_c";
-
-    auto game = folder.value() / "game";
-    auto vpk  = Vpk::open(game / source.path);
+    auto                       game   = folder.value() / "game";
+    auto                       vpk    = Vpk::open(game / source.path);
     if (!vpk)
     {
         return {.error = std::move(vpk.error())};

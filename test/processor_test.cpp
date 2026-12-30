@@ -274,9 +274,8 @@ TEST_F(ProcessorTest, ReplacesBrokenValues)
 TEST_F(ProcessorTest, KeepsQuietSounds)
 {
     constexpr auto STEP = 1.0f / 32768.0f;
-
-    Player player{default_values()};
-    auto   audio = player.play({std::vector<float>(FRAME_COUNT, 0.8f * STEP), std::vector<float>(FRAME_COUNT, -0.8f * STEP)});
+    Player         player{default_values()};
+    auto           audio = player.play({std::vector<float>(FRAME_COUNT, 0.8f * STEP), std::vector<float>(FRAME_COUNT, -0.8f * STEP)});
     EXPECT_NEAR(audio[0][FRAME_COUNT / 2], STEP, STEP * 0.1f);
     EXPECT_NEAR(audio[1][FRAME_COUNT / 2], -STEP, STEP * 0.1f);
 }
@@ -450,10 +449,9 @@ TEST_F(ProcessorTest, StoppingCutsTheTail)
 TEST_F(ProcessorTest, PlacesSoundWithoutClicks)
 {
     constexpr std::size_t BUFFER_FRAMES = 256;
-
-    auto values                     = default_values();
-    values[Parameter::Mix]          = 0.0;
-    values[Parameter::PositionMode] = 0.5;
+    auto                  values        = default_values();
+    values[Parameter::Mix]              = 0.0;
+    values[Parameter::PositionMode]     = 0.5;
 
     Player player{values};
 
@@ -497,8 +495,7 @@ TEST_F(ProcessorTest, SwitchesReverbByDistance)
 {
     constexpr std::size_t BUFFER_FRAMES = 256;
     constexpr std::size_t SWITCH_FRAME  = BUFFER_FRAMES * 375;
-
-    auto tunnel = std::ranges::find(KNOWN_PRESETS, "Tunnel Large", &KnownPreset::name);
+    auto                  tunnel        = std::ranges::find(KNOWN_PRESETS, "Tunnel Large", &KnownPreset::name);
     ASSERT_NE(tunnel, KNOWN_PRESETS.end());
 
     auto values                     = default_values();

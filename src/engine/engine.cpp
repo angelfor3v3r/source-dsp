@@ -1091,10 +1091,9 @@ StereoVolume Engine::volume_at(const SoundPosition &position)
     auto gain       = m_get_distance_gain(1.0f, multiplier, position.distance);
 
     constexpr std::int32_t FULL_VOLUME = 255;
-
-    auto                 radians = position.degrees * std::numbers::pi_v<float> / 180.0f;
-    std::array           direction{std::cos(radians), -std::sin(radians), 0.0f};
-    std::array<float, 6> volumes{};
+    auto                   radians     = position.degrees * std::numbers::pi_v<float> / 180.0f;
+    std::array             direction{std::cos(radians), -std::sin(radians), 0.0f};
+    std::array<float, 6>   volumes{};
     m_speaker_device.has_headphones = position.has_headphones;
     m_get_speaker_volumes(volumes.data(), FULL_VOLUME, direction.data(), gain, 0.0f, 0);
 

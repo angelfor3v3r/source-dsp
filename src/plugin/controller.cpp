@@ -18,6 +18,7 @@
 #include "smooth_scroll_view.hpp"
 #include "steam_controls.hpp"
 #include "theme.hpp"
+#include "user_presets.hpp"
 #include "utility.hpp"
 #include "version.hpp"
 
@@ -59,12 +60,15 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <filesystem>
 #include <format>
 #include <initializer_list>
+#include <map>
 #include <memory>
 #include <span>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -236,7 +240,7 @@ constexpr std::uint32_t LOAD_TIME_MILLISECONDS = 10000;
 // How long the reset button waits for the second click.
 constexpr std::uint32_t RESET_MILLISECONDS = 2000;
 
-constexpr auto RESET_TITLE    = "Reset this preset";
+constexpr auto RESET_TITLE    = "Reset";
 constexpr auto RESET_QUESTION = "Are you sure?";
 
 constexpr auto KOFI_URL = "https://ko-fi.com/angelfor3v3r";
@@ -775,6 +779,7 @@ Controller::verifyView(VSTGUI::CView *view, const VSTGUI::UIAttributes &attribut
             menu->setDefaultValue(0.0f);
             menu->setAttribute(RESET_ATTRIBUTE, true);
             menu->registerControlListener(this);
+            menu->registerOptionMenuListener(this);
             fill_preset_menu();
             update_views();
         }
@@ -979,6 +984,13 @@ void Controller::willClose(VSTGUI::VST3Editor *editor)
 void Controller::forget_views()
 {
     stop_asking_to_reset();
+
+    if (m_preset_menu != nullptr)
+    {
+        // An open menu outlives the editor for a moment, and still tells its listeners when it closes.
+        m_preset_menu->unregisterOptionMenuListener(this);
+    }
+
     m_reset_timer  = nullptr;
     m_reset_button = nullptr;
     m_menu_theme   = nullptr;
@@ -1160,41 +1172,208 @@ void Controller::fill_preset_menu()
         [&](std::size_t i) { return std::tuple{i != 0, Catalog::menu_order(catalog[i].identity.game), catalog[i].identity.name, catalog[i].number}; }
     );
 
+    m_user_presets = read_user_presets(user_presets_directory(), catalog);
+    std::erase_if(m_user_presets, [&](auto &&preset) { return std::ranges::find(order, preset.slot) == order.end(); });
+    std::ranges::sort(
+        m_user_presets,
+        {},
+        [&](auto &&preset) { return std::tuple{preset.path.parent_path(), Catalog::menu_order(catalog[preset.slot].identity.game), preset.name}; }
+    );
+
+    auto add_heading = [&](std::string_view title)
+    {
+        auto *heading = new VSTGUI::CMenuItem{std::string{title}, -1};
+        heading->setIsTitle();
+        m_preset_menu->addEntry(heading);
+    };
+
     m_preset_menu->removeAllEntry();
     for (std::size_t i{}; i < order.size(); ++i)
     {
         auto game = catalog[order[i]].identity.game;
         if (i == 1 || (i > 1 && game != catalog[order[i - 1]].identity.game))
         {
-            auto *heading = new VSTGUI::CMenuItem{std::string{PRESET_GAME_NAMES[(std::size_t)game]}, -1};
-            heading->setIsTitle();
-            m_preset_menu->addEntry(heading);
+            add_heading(PRESET_GAME_NAMES[(std::size_t)game]);
         }
 
         m_preset_menu->addEntry(new VSTGUI::CMenuItem{catalog.title(order[i]), (std::int32_t)order[i]});
     }
 
+    if (!m_user_presets.empty())
+    {
+        add_heading("User");
+    }
+
+    std::map<std::filesystem::path, VSTGUI::COptionMenu *> folders{{std::filesystem::path{}, m_preset_menu}};
+    auto find_folder = [&](this auto &&self, const std::filesystem::path &path) -> VSTGUI::COptionMenu *
+    {
+        auto [folder, is_new] = folders.try_emplace(path);
+        if (is_new)
+        {
+            auto  submenu = VSTGUI::makeOwned<VSTGUI::COptionMenu>(VSTGUI::CRect{}, nullptr, -1, nullptr, nullptr, VSTGUI::COptionMenu::kCheckStyle);
+            auto *item    = new VSTGUI::CMenuItem{convert_text<std::string>(path.filename().native()), -1};
+            item->setSubmenu(submenu);
+            self(path.parent_path())->addEntry(item);
+            folder->second = submenu;
+        }
+
+        return folder->second;
+    };
+
+    m_preset_entries = std::move(order);
+    for (std::size_t i{}; i < m_user_presets.size(); ++i)
+    {
+        auto entry = PRESET_SLOT_COUNT + i;
+        find_folder(m_user_presets[i].path.parent_path())->addEntry(new VSTGUI::CMenuItem{user_label(m_user_presets[i]), (std::int32_t)entry});
+        m_preset_entries.emplace_back(entry);
+    }
+
     mark_preset_menu();
+}
+
+void Controller::onOptionMenuPrePopup(VSTGUI::COptionMenu *)
+{
+    fill_preset_menu();
+    update_views();
+}
+
+bool Controller::onOptionMenuSetPopupResult(VSTGUI::COptionMenu *, VSTGUI::COptionMenu *selected_menu, std::int32_t index)
+{
+    pick_preset((std::size_t)selected_menu->getEntry(index)->getTag());
+
+    return true;
+}
+
+std::string Controller::user_label(const UserPreset &preset) const noexcept
+{
+    return std::format("{}: {}", PRESET_GAME_LABELS[(std::size_t)(*m_catalog)[preset.slot].identity.game], preset.name);
+}
+
+UserPreset *Controller::find_user_preset(std::size_t slot)
+{
+    auto *values = find_edit(m_edits, (*m_catalog)[slot]);
+    if (values == nullptr)
+    {
+        return nullptr;
+    }
+
+    // Two files can have the same values, and then it's the one that was picked last.
+    UserPreset *found{};
+    for (auto &&preset : m_user_presets)
+    {
+        if (preset.slot == slot && preset.values == *values && (found == nullptr || preset.path == m_user_preset_path))
+        {
+            found = &preset;
+        }
+    }
+
+    return found;
+}
+
+void Controller::pick_preset(std::size_t entry)
+{
+    // One undo takes back both the preset and its values.
+    begin_step();
+    auto slot = entry;
+    if (entry >= PRESET_SLOT_COUNT)
+    {
+        auto &preset       = m_user_presets[entry - PRESET_SLOT_COUNT];
+        slot               = preset.slot;
+        m_user_preset_path = preset.path;
+        edit_preset({.slot = slot, .values = preset.values});
+    }
+    else if (auto *user = find_user_preset(slot); user != nullptr)
+    {
+        // If the changes are still safe in a file, this can be the game's own preset again. The file could be gone since the menu was filled.
+        auto presets = read_user_presets(user_presets_directory(), *m_catalog);
+        if (std::ranges::any_of(presets, [&](auto &&preset) { return preset.slot == slot && preset.values == user->values; }))
+        {
+            edit_preset({.slot = slot, .values = (*m_catalog)[slot].effects.values});
+        }
+    }
+
+    edit(Parameter::PresetIndex, (double)slot);
+    end_step();
+}
+
+void Controller::save_preset()
+{
+    auto  slot   = preset_slot();
+    auto &preset = (*m_catalog)[slot];
+    auto *values = find_edit(m_edits, preset);
+    if (m_editor == nullptr || values == nullptr)
+    {
+        return;
+    }
+
+    // Saving a preset again suggests its own file.
+    SavedPreset     saved{.identity = preset.identity, .values = *values};
+    bool            is_known = std::ranges::any_of(m_user_presets, [&](auto &&user) { return user.slot == slot && user.path == m_user_preset_path; });
+    auto            directory = user_presets_directory();
+    std::error_code error{};
+    std::filesystem::create_directories(directory, error);
+
+    auto folder = is_known ? directory / m_user_preset_path.parent_path() : directory;
+    auto name   = is_known ? convert_text<std::string>(m_user_preset_path.stem().native()) : m_catalog->title(slot);
+
+    // The host keeps running while the dialog is open, so it could even close the plugin.
+    IPtr<Controller> self{this};
+    auto            *window = m_editor->getFrame()->getPlatformFrame()->getPlatformRepresentation();
+    auto             path   = ask_for_preset_path(window, folder, name);
+    if (path.empty())
+    {
+        return;
+    }
+
+    auto result = save_user_preset(path, saved);
+    m_preset_message.clear();
+    if (result)
+    {
+        m_user_preset_path = path.lexically_relative(directory);
+    }
+    else
+    {
+        m_preset_message = std::move(result.error());
+    }
+
+    // The host removed the plugin, so there's nothing left to show this in.
+    if (getParameterCount() == 0)
+    {
+        return;
+    }
+
+    if (m_preset_menu != nullptr)
+    {
+        fill_preset_menu();
+    }
+
+    update_status();
+    update_views();
+}
+
+std::size_t Controller::preset_entry()
+{
+    auto  slot = preset_slot();
+    auto *user = find_user_preset(slot);
+
+    return user != nullptr ? PRESET_SLOT_COUNT + (std::size_t)(user - m_user_presets.data()) : slot;
 }
 
 void Controller::step_preset(std::int32_t direction)
 {
-    auto               count    = m_preset_menu->getNbEntries();
-    auto               position = (std::int32_t)m_preset_menu->getValue();
-    VSTGUI::CMenuItem *item{};
-    do
-    {
-        position = (position + direction + count) % count;
-        item     = m_preset_menu->getEntry(position);
-    }
-    while (item->isTitle());
+    // Someone could've added or deleted files since the menu was filled.
+    fill_preset_menu();
 
-    edit(Parameter::PresetIndex, item->getTag());
+    // A project's preset might not be in the menu, for example when its game isn't installed, and then this starts at `None`.
+    auto count    = (std::int32_t)m_preset_entries.size();
+    auto found    = std::ranges::find(m_preset_entries, preset_entry());
+    auto position = found == m_preset_entries.end() ? 0 : (std::int32_t)(found - m_preset_entries.begin());
+    pick_preset(m_preset_entries[(std::size_t)((position + direction + count) % count)]);
 }
 
-std::string Controller::mark_preset(std::size_t slot, std::string text) const
+std::string Controller::mark_preset(std::size_t slot, std::string text)
 {
-    if (find_edit(m_edits, (*m_catalog)[slot]) != nullptr)
+    if (find_edit(m_edits, (*m_catalog)[slot]) != nullptr && find_user_preset(slot) == nullptr)
     {
         text += " *";
     }
@@ -1211,9 +1390,9 @@ void Controller::mark_preset_menu()
 
     for (auto &&item : *m_preset_menu->getItems())
     {
-        if (!item->isTitle())
+        auto slot = (std::size_t)item->getTag();
+        if (!item->isTitle() && slot < PRESET_SLOT_COUNT)
         {
-            auto slot = (std::size_t)item->getTag();
             item->setTitle(mark_preset(slot, m_catalog->title(slot)).c_str());
         }
     }
@@ -1361,6 +1540,18 @@ void Controller::valueChanged(VSTGUI::CControl *control)
         {
             click_reset();
         }
+        else if (found->action == "save-preset")
+        {
+            // The dialog stays open for a while, so the button has to be done first.
+            m_save_timer = VSTGUI::makeOwned<VSTGUI::CVSTGUITimer>(
+                [this](VSTGUI::CVSTGUITimer *timer)
+                {
+                    timer->stop();
+                    save_preset();
+                },
+                1
+            );
+        }
         else if (found->action == "undo")
         {
             undo();
@@ -1421,21 +1612,41 @@ void Controller::valueChanged(VSTGUI::CControl *control)
     auto *item = m_preset_menu->getEntry((std::int32_t)m_preset_menu->getValue());
     if (item != nullptr && !item->isSeparator() && !item->isTitle())
     {
-        edit(Parameter::PresetIndex, item->getTag());
+        pick_preset((std::size_t)item->getTag());
     }
 }
 
 void Controller::update_views()
 {
-    auto slot = preset_slot();
+    auto  slot = preset_slot();
+    auto *user = find_user_preset(slot);
+
     if (m_preset_menu != nullptr)
     {
-        // Moves the check mark. A project's preset might not be in the menu, for example when its game isn't installed, and then it's on `None`.
-        auto &items = *m_preset_menu->getItems();
-        auto  item  = std::ranges::find_if(items, [&](auto &&entry) { return !entry->isSeparator() && entry->getTag() == (std::int32_t)slot; });
-        m_preset_menu->setValue(item == items.end() ? 0.0f : (float)(item - items.begin()));
+        // Moves the check mark.
+        auto check = [tag = (std::int32_t)preset_entry()](this auto &&self, VSTGUI::COptionMenu &menu) -> bool
+        {
+            for (std::int32_t i{}; i < menu.getNbEntries(); ++i)
+            {
+                auto *item    = menu.getEntry(i);
+                auto *submenu = item->getSubmenu();
+                if (submenu != nullptr ? self(*submenu) : item->getTag() == tag)
+                {
+                    menu.setValue((float)i);
 
-        auto label = mark_preset(slot, m_catalog->label(slot));
+                    return true;
+                }
+            }
+
+            return false;
+        };
+
+        if (!check(*m_preset_menu))
+        {
+            m_preset_menu->setValue(0.0f);
+        }
+
+        auto label = user != nullptr ? user_label(*user) : mark_preset(slot, m_catalog->label(slot));
         m_preset_menu->setAttribute(DROP_DOWN_TEXT_ATTRIBUTE, (std::uint32_t)label.size() + 1, label.c_str());
         m_preset_menu->invalid();
     }
@@ -1459,7 +1670,7 @@ void Controller::update_views()
 
     if (m_preset_name != nullptr)
     {
-        m_preset_name->setText(mark_preset(slot, m_catalog->title(slot)).c_str());
+        m_preset_name->setText((user != nullptr ? user->name : mark_preset(slot, m_catalog->title(slot))).c_str());
     }
 
     auto &preset = (*m_catalog)[slot];
