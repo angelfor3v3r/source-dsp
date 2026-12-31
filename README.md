@@ -68,6 +68,7 @@ To update, replace the old folder or file with the new one.
 ## Good to know
 
 - Ctrl+click a slider, number box, dropdown or checkbox to reset it to its default, or to the game's own value in the Preset tab. Ctrl+click the handle you drag an effect by to put that effect back in its original place.
+- In FL Studio, you can right-click a slider to make an automation clip or link it to a controller. Other DAWs may have their own menu there. This doesn't work in the Preset tab, since its sliders are different for every preset.
 - Your games are scanned when the plugin loads. Close your DAW before you update one, since the plugin keeps some of the game's files open. If you install one while your DAW is open, restart the DAW.
 - The plugin only reads your games' files and never changes them. It doesn't go online either. The links and the buttons on the Games page open in your browser or Steam.
 - To keep a preset you changed, click Save in the Preset tab. It shows up under User at the end of the preset menu, and it's a small file in `Documents\Source DSP\Presets`, so you can rename, delete or share it. A folder in there becomes a submenu, which is handy for packs. The file only has your changes, so whoever you share it with needs the game that the preset is from.

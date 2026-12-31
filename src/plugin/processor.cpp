@@ -36,6 +36,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <mutex>
 #include <optional>
 #include <random>
@@ -196,8 +197,7 @@ tresult PLUGIN_API Processor::setProcessing(TBool state)
         // After a longer break, the sound has already stopped, and a fade would bring it back for a moment.
         if (now - m_stop_time < LONGEST_FADED_BREAK)
         {
-            // Let a fade that's already running finish.
-            m_fade_out_frames = m_fade_out_frames != 0 ? m_fade_out_frames : fade_out_length(processSetup.sampleRate);
+            m_is_stopping = true;
         }
         else
         {
@@ -277,75 +277,24 @@ tresult PLUGIN_API Processor::process(Vst::ProcessData &data)
         m_tempo = data.processContext->tempo;
     }
 
-    m_has_played = true;
     find_preset_values();
     m_effect->set(effect_settings());
-
-    auto   target = target_levels();
-    Levels step{
-        .direct = (target.direct - m_levels.direct) / (float)frame_count,
-        .left   = (target.left - m_levels.left) / (float)frame_count,
-        .right  = (target.right - m_levels.right) / (float)frame_count,
-        .input  = (target.input - m_levels.input) / (float)frame_count,
-        .mix    = (target.mix - m_levels.mix) / (float)frame_count,
-        .output = (target.output - m_levels.output) / (float)frame_count,
-    };
-
-    // The dry sound has to wait as long as the effect does. A change fades from one place in the past to the other.
-    auto dry_delay = this->dry_delay();
-
-    std::array<std::array<float, CHUNK_FRAMES>, 2> dry{};
-    std::array<std::array<float, CHUNK_FRAMES>, 2> wet{};
-    for (std::size_t position{}; position < frame_count; position += CHUNK_FRAMES)
+    if (m_is_stopping)
     {
-        auto count = std::min(CHUNK_FRAMES, frame_count - position);
-
-        // The output can be the same memory as the input, so read everything first.
-        for (std::size_t i{}; i < count; ++i)
-        {
-            m_levels.direct += step.direct;
-            m_levels.left   += step.left;
-            m_levels.right  += step.right;
-            m_levels.input  += step.input;
-
-            // Like in the game, the sound is placed first, so the room's reverb and the echoes follow it.
-            auto       left  = inputs[0][position + i];
-            auto       right = inputs[1][position + i];
-            auto       mono  = (left + right) * 0.5f;
-            std::array placed{left * m_levels.direct + mono * m_levels.left, right * m_levels.direct + mono * m_levels.right};
-
-            auto size     = m_dry[0].size();
-            auto old_dry  = (m_dry_position + size - m_dry_delay) % size;
-            auto new_dry  = (m_dry_position + size - dry_delay) % size;
-            auto progress = (float)(position + i + 1) / (float)frame_count;
-            for (std::size_t j{}; j < 2; ++j)
-            {
-                m_dry[j][m_dry_position] = placed[j];
-                wet[j][i]                = placed[j] * m_levels.input;
-                dry[j][i]                = std::lerp(m_dry[j][old_dry], m_dry[j][new_dry], progress);
-            }
-
-            m_dry_position = (m_dry_position + 1) % size;
-        }
-
-        m_effect->process({wet[0].data(), wet[1].data()}, {wet[0].data(), wet[1].data()}, count);
-
-        for (std::size_t i{}; i < count; ++i)
-        {
-            m_levels.mix    += step.mix;
-            m_levels.output += step.output;
-            for (std::size_t j{}; j < 2; ++j)
-            {
-                outputs[j][position + i] = std::lerp(dry[j][i], wet[j][i], m_levels.mix) * m_levels.output;
-            }
-        }
+        stop_sound();
     }
 
-    m_levels    = target;
-    m_dry_delay = dry_delay;
+    m_has_played = true;
+    play(inputs, outputs, frame_count);
+    for (std::size_t i{}; i < 2; ++i)
+    {
+        auto count = std::min(frame_count, m_stopped_sound[i].size() - m_stopped_position);
+        std::transform(outputs[i], outputs[i] + count, m_stopped_sound[i].begin() + (std::ptrdiff_t)m_stopped_position, outputs[i], std::plus{});
+    }
+
+    m_stopped_position = std::min(m_stopped_position + frame_count, m_stopped_sound[0].size());
 
     data.outputs[0].silenceFlags = 0;
-    fade_out(outputs, frame_count);
     send_to_display(outputs, frame_count);
 
     return kResultOk;
@@ -534,39 +483,118 @@ void Processor::clear_sound()
         std::ranges::fill(channel, 0.0f);
     }
 
-    m_has_played      = false;
-    m_fade_out_frames = 0;
+    m_has_played       = false;
+    m_is_stopping      = false;
+    m_stopped_position = m_stopped_sound[0].size();
 }
 
-void Processor::fade_out(float *const *outputs, std::size_t frame_count)
+void Processor::play(const float *const *inputs, float *const *outputs, std::size_t frame_count)
 {
-    if (m_fade_out_frames == 0)
-    {
-        return;
-    }
+    auto   target = target_levels();
+    Levels step{
+        .direct = (target.direct - m_levels.direct) / (float)frame_count,
+        .left   = (target.left - m_levels.left) / (float)frame_count,
+        .right  = (target.right - m_levels.right) / (float)frame_count,
+        .input  = (target.input - m_levels.input) / (float)frame_count,
+        .mix    = (target.mix - m_levels.mix) / (float)frame_count,
+        .output = (target.output - m_levels.output) / (float)frame_count,
+    };
 
-    auto length = (float)fade_out_length(processSetup.sampleRate);
-    for (std::size_t i{}; i < frame_count; ++i)
+    // The dry sound has to wait as long as the effect does. A change fades from one place in the past to the other.
+    auto dry_delay = this->dry_delay();
+
+    std::array<std::array<float, CHUNK_FRAMES>, 2> dry{};
+    std::array<std::array<float, CHUNK_FRAMES>, 2> wet{};
+    for (std::size_t position{}; position < frame_count; position += CHUNK_FRAMES)
     {
-        auto gain      = (float)m_fade_out_frames / length;
-        outputs[0][i] *= gain;
-        outputs[1][i] *= gain;
-        if (m_fade_out_frames != 0)
+        auto count = std::min(CHUNK_FRAMES, frame_count - position);
+
+        // The output can be the same memory as the input, so read everything first.
+        for (std::size_t i{}; i < count; ++i)
         {
-            --m_fade_out_frames;
+            m_levels.direct += step.direct;
+            m_levels.left   += step.left;
+            m_levels.right  += step.right;
+            m_levels.input  += step.input;
+
+            // Like in the game, the sound is placed first, so the room's reverb and the echoes follow it.
+            auto       left  = inputs[0][position + i];
+            auto       right = inputs[1][position + i];
+            auto       mono  = (left + right) * 0.5f;
+            std::array placed{left * m_levels.direct + mono * m_levels.left, right * m_levels.direct + mono * m_levels.right};
+
+            auto size     = m_dry[0].size();
+            auto old_dry  = (m_dry_position + size - m_dry_delay) % size;
+            auto new_dry  = (m_dry_position + size - dry_delay) % size;
+            auto progress = (float)(position + i + 1) / (float)frame_count;
+            for (std::size_t j{}; j < 2; ++j)
+            {
+                m_dry[j][m_dry_position] = placed[j];
+                wet[j][i]                = placed[j] * m_levels.input;
+                dry[j][i]                = std::lerp(m_dry[j][old_dry], m_dry[j][new_dry], progress);
+            }
+
+            m_dry_position = (m_dry_position + 1) % size;
+        }
+
+        m_effect->process({wet[0].data(), wet[1].data()}, {wet[0].data(), wet[1].data()}, count);
+
+        for (std::size_t i{}; i < count; ++i)
+        {
+            m_levels.mix    += step.mix;
+            m_levels.output += step.output;
+            for (std::size_t j{}; j < 2; ++j)
+            {
+                outputs[j][position + i] = std::lerp(dry[j][i], wet[j][i], m_levels.mix) * m_levels.output;
+            }
         }
     }
 
-    if (m_fade_out_frames == 0)
+    m_levels    = target;
+    m_dry_delay = dry_delay;
+}
+
+void Processor::stop_sound()
+{
+    // Another stop could've been a moment ago, so keep what's left of that one.
+    auto length = m_stopped_sound[0].size();
+    for (auto &&channel : m_stopped_sound)
     {
-        clear_sound();
+        auto end = std::shift_left(channel.begin(), channel.end(), (std::ptrdiff_t)m_stopped_position);
+        std::fill(end, channel.end(), 0.0f);
     }
+
+    for (std::size_t position{}; position < length; position += CHUNK_FRAMES)
+    {
+        auto count = std::min(CHUNK_FRAMES, length - position);
+
+        std::array<std::array<float, CHUNK_FRAMES>, 2> sound{};
+        std::array                                     channels{sound[0].data(), sound[1].data()};
+        play(channels.data(), channels.data(), count);
+        for (std::size_t i{}; i < 2; ++i)
+        {
+            for (std::size_t j{}; j < count; ++j)
+            {
+                m_stopped_sound[i][position + j] += sound[i][j] * (float)(length - position - j) / (float)length;
+            }
+        }
+    }
+
+    clear_sound();
+    m_stopped_position = 0;
 }
 
 void Processor::reset()
 {
-    m_has_played      = false;
-    m_fade_out_frames = 0;
+    m_has_played  = false;
+    m_is_stopping = false;
+
+    for (auto &&channel : m_stopped_sound)
+    {
+        channel.assign(fade_out_length(processSetup.sampleRate), 0.0f);
+    }
+
+    m_stopped_position = m_stopped_sound[0].size();
 
     find_preset_values();
     m_effect->prepare(processSetup.sampleRate, effect_settings(), processSetup.processMode == Vst::kOffline);

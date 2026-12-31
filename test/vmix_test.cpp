@@ -26,6 +26,7 @@
 #include <cstdlib>
 #include <map>
 #include <memory>
+#include <numeric>
 #include <ranges>
 #include <set>
 #include <span>
@@ -655,4 +656,56 @@ TEST_F(VMixTest, RejectsDamagedFiles)
     }
 
     EXPECT_TRUE(reader->read(file));
+}
+
+// Its movement used to fade in with jumps, so the first note after every start crackled.
+TEST_F(DeadlockTest, StartsTheFlangerWithoutCrackling)
+{
+    auto &preset   = (*m_catalog)[m_slots.front()];
+    auto *addition = preset.effects.find_addition(ProcessorType::MixFlanger);
+    ASSERT_NE(addition, nullptr);
+
+    // Only the flanger is on, in the first free place.
+    auto values = preset.effects.values;
+    auto place  = (std::size_t)(std::ranges::find(preset.effects.types, ProcessorType::None) - preset.effects.types.begin());
+    ASSERT_LT(place, MAX_PROCESSOR_COUNT);
+    std::fill_n(values.is_off.begin(), place, true);
+    values.added[place]      = ProcessorType::MixFlanger;
+    values.processors[place] = addition->values;
+    for (auto &&[name, value] : {std::pair{"Time", 15.0f}, std::pair{"Rate", 10.0f}, std::pair{"Depth", 0.5f}, std::pair{"Feedback", -20.0f}})
+    {
+        auto knobs = find_knobs(ProcessorType::MixFlanger, values.processors[place]);
+        auto knob  = std::ranges::find(knobs, name, &PresetKnob::name);
+        ASSERT_NE(knob, knobs.end());
+        values.processors[place][knob->value] = value;
+    }
+
+    // Silence first, since the flanger doesn't start before the sound does.
+    constexpr std::size_t SILENT_FRAMES = BLOCK_FRAMES * 10;
+    constexpr std::size_t START_FRAMES  = BLOCK_FRAMES * 14;
+
+    std::vector<StereoSample> sound(SILENT_FRAMES + START_FRAMES * 3);
+    for (std::size_t i = SILENT_FRAMES; i < sound.size(); ++i)
+    {
+        auto time   = (float)(i - SILENT_FRAMES);
+        auto sample = (std::int32_t)(8000.0f * std::min(1.0f, time / 1000.0f) * std::sin(time * 0.03f));
+        sound[i]    = {.left = sample, .right = sample};
+    }
+
+    std::vector<float> audio{};
+    for (auto &&frame : play_graph(preset, preset.graph, values, sound))
+    {
+        audio.emplace_back((float)frame.left);
+    }
+
+    EXPECT_EQ(largest_step(std::span{audio}.first(SILENT_FRAMES)), 0.0f);
+
+    // A crackle bends the sound much more sharply than a sine does.
+    std::adjacent_difference(audio.begin(), audio.end(), audio.begin());
+    std::adjacent_difference(audio.begin(), audio.end(), audio.begin());
+    auto sharpest_bend = [](std::span<float> bends)
+    { return std::ranges::max(bends | std::views::transform([](float bend) { return std::abs(bend); })); };
+    auto later = sharpest_bend(std::span{audio}.last(START_FRAMES));
+    EXPECT_GT(later, 0.0f);
+    EXPECT_LT(sharpest_bend(std::span{audio}.subspan(SILENT_FRAMES, START_FRAMES)), later * 3.0f);
 }

@@ -90,8 +90,11 @@ private:
     void reset();
     void clear_sound();
 
-    // Cutting the sound off right away would click.
-    void fade_out(float *const *outputs, std::size_t frame_count);
+    // Clears the sound, but plays its next 10 ms into `m_stopped_sound` first. Cutting it off right away would click.
+    void stop_sound();
+
+    // Plays the sound through everything, dry and wet.
+    void play(const float *const *inputs, float *const *outputs, std::size_t frame_count);
 
     auto           plain(Parameter parameter) const noexcept { return to_plain(parameter, m_values[parameter].load()); }
     std::size_t    preset_slot() const noexcept;
@@ -157,8 +160,13 @@ private:
 
     std::chrono::steady_clock::time_point m_stop_time{};
 
-    // How much is left of the fade after a stop.
-    std::size_t m_fade_out_frames{};
+    // Whether the next block has to fade the old sound out.
+    bool m_is_stopping{};
+
+    // The old sound fading out after a stop, and how much of it has been played. It gets added to the new sound, so a note right after the stop
+    // starts as usual.
+    std::array<std::vector<float>, 2> m_stopped_sound{};
+    std::size_t                       m_stopped_position{};
 
     std::chrono::steady_clock::duration m_load_time{};
 

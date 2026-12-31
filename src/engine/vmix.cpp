@@ -95,6 +95,24 @@ private:
     std::uint32_t m_old_mode{};
 };
 
+// A new flanger fades its movement in over the first blocks with sound, but in steps that crackle. This gets that over with, using sound that's too
+// quiet to hear, and then plays silence until that's out of its echoes.
+void settle_flanger(CAudioProcessor *processor, std::int32_t channel_count)
+{
+    constexpr std::size_t                                    SOUND_BLOCKS = 16;
+    constexpr std::size_t                                    MAX_BLOCKS   = 400;
+    constexpr auto                                           SOUND_LEVEL  = 0.001f;
+    constexpr auto                                           LOWEST_LEVEL = 0.5f / SAMPLE_SCALE;
+    bool                                                     has_sound    = true;
+    alignas(16) std::array<float, 2 * MixChain::FRAME_COUNT> buffer{};
+    for (std::size_t i{}; i < MAX_BLOCKS && has_sound; ++i)
+    {
+        buffer.fill(i < SOUND_BLOCKS ? SOUND_LEVEL : 0.0f);
+        get_virtual<ProcessFn>(processor, PROCESS_INDEX)(processor, buffer.data(), buffer.data(), channel_count);
+        has_sound = i < SOUND_BLOCKS || std::ranges::any_of(buffer, [](float sample) { return std::abs(sample) >= LOWEST_LEVEL; });
+    }
+}
+
 } // namespace
 
 MixChain::~MixChain()
@@ -659,7 +677,13 @@ std::unique_ptr<MixChain> VMix::create(const MixGraph &graph, const PresetValues
         SoundFormat                  format{.channel_count = channel_count};
         CSoundsystemProcessorFactory factory{.vtable = m_factory_vtable};
 
-        return ((CreateProcessorFn)found.vtable[CREATE_PROCESSOR_INDEX])(object.data(), &factory, &format);
+        auto *processor = ((CreateProcessorFn)found.vtable[CREATE_PROCESSOR_INDEX])(object.data(), &factory, &format);
+        if (type == ProcessorType::MixFlanger)
+        {
+            settle_flanger(processor, channel_count);
+        }
+
+        return processor;
     };
 
     auto own_count = graph.settings.size();

@@ -452,6 +452,58 @@ TEST_F(ProcessorTest, StoppingCutsTheTail)
     EXPECT_LT(resumed.loudest_rest, 0.001f);
 }
 
+// The fade of the old sound used to swallow the start of a note right after the stop, and the rest of the note cut in with a click.
+TEST_F(ProcessorTest, StartsANoteRightAfterAStop)
+{
+    auto values                   = default_values();
+    values[Parameter::FilterOn]   = 1.0;
+    values[Parameter::DiffuseOn]  = 1.0;
+    values[Parameter::ReverbOn]   = 1.0;
+    constexpr std::size_t FRAMES  = 1000;
+    auto                  note_of = [&](std::chrono::milliseconds stop_length)
+    {
+        Player player{values};
+        auto  &processor = player.processor();
+        processor.setProcessing(true);
+
+        std::vector<float> note{};
+        for (std::size_t i{}; i < 40; ++i)
+        {
+            if (i == 20)
+            {
+                processor.setProcessing(false);
+                std::this_thread::sleep_for(stop_length);
+                processor.setProcessing(true);
+            }
+
+            auto audio = make_silence(FRAMES);
+            for (std::size_t j{}; j < FRAMES; ++j)
+            {
+                audio[0][j] = audio[1][j] = 0.5f * (float)std::sin((double)((i % 20) * FRAMES + j) * 0.05);
+            }
+
+            player.play(audio, 0, FRAMES);
+
+            if (i >= 20)
+            {
+                note.append_range(audio[0]);
+            }
+        }
+
+        return note;
+    };
+
+    // Nothing is left to fade after a longer stop.
+    auto note     = note_of({});
+    auto expected = note_of(std::chrono::milliseconds{200});
+    ASSERT_EQ(note.size(), expected.size());
+    EXPECT_GT(std::ranges::max(expected), 0.1f);
+
+    // The old sound fades out in the first 10 ms.
+    constexpr std::ptrdiff_t FADE_FRAMES = 480;
+    EXPECT_TRUE(std::equal(note.begin() + FADE_FRAMES, note.end(), expected.begin() + FADE_FRAMES));
+}
+
 // Turns every position knob back and forth, one step per host buffer like automation does.
 TEST_F(ProcessorTest, PlacesSoundWithoutClicks)
 {
