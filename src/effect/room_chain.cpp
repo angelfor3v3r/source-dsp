@@ -125,8 +125,7 @@ void RoomChain::process(std::span<StereoSample, FRAME_COUNT> frames)
     Block block{};
     std::ranges::copy(frames, block.begin());
 
-    std::array<StereoSample, LowRates::KHZ11_FRAMES> khz11{};
-    m_rates.lower(block, khz11, room_frames);
+    m_rates.lower(block, room_frames);
 
     if (!m_slot.process->process(room_frames))
     {

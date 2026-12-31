@@ -37,6 +37,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <mutex>
 #include <optional>
 #include <random>
@@ -187,22 +188,13 @@ tresult PLUGIN_API Processor::setActive(TBool state)
 
 tresult PLUGIN_API Processor::setProcessing(TBool state)
 {
-    auto now = std::chrono::steady_clock::now();
-    if (state == 0)
+    if (state != 0)
     {
-        m_stop_time = now;
+        m_is_stopping = m_has_played;
     }
-    else if (m_has_played)
+    else if (!m_is_stopping)
     {
-        // After a longer break, the sound has already stopped, and a fade would bring it back for a moment.
-        if (now - m_stop_time < LONGEST_FADED_BREAK)
-        {
-            m_is_stopping = true;
-        }
-        else
-        {
-            clear_sound();
-        }
+        m_stop_time = std::chrono::steady_clock::now();
     }
 
     return kResultOk;
@@ -281,7 +273,15 @@ tresult PLUGIN_API Processor::process(Vst::ProcessData &data)
     m_effect->set(effect_settings());
     if (m_is_stopping)
     {
-        stop_sound();
+        // After a longer break, the sound has already stopped, and a fade would bring it back for a moment.
+        if (std::chrono::steady_clock::now() - m_stop_time < LONGEST_FADED_BREAK)
+        {
+            stop_sound();
+        }
+        else
+        {
+            clear_sound();
+        }
     }
 
     m_has_played = true;
@@ -356,9 +356,9 @@ void Processor::set_values(const ParameterValues &values) noexcept
 
 void Processor::load_edits(const std::vector<PresetEdit> &edits)
 {
-    auto                  checked = clean_edits(*m_catalog, edits);
-    std::set<std::size_t> rejected{};
-    std::set<std::size_t> unchecked{};
+    auto                               checked = clean_edits(*m_catalog, edits);
+    std::map<std::size_t, PresetCheck> rejected{};
+    std::set<std::size_t>              unchecked{};
     for (std::size_t slot = 1; slot < PRESET_SLOT_COUNT && !checked.empty(); ++slot)
     {
         auto &preset = (*m_catalog)[slot];
@@ -372,7 +372,7 @@ void Processor::load_edits(const std::vector<PresetEdit> &edits)
         if (result == PresetCheck::Refused)
         {
             store_edit(checked, preset, preset.effects.values);
-            rejected.emplace(slot);
+            rejected.emplace(slot, result);
         }
         else if (result == PresetCheck::Unavailable)
         {
@@ -391,15 +391,14 @@ void Processor::change_preset(const PresetChange &change)
     auto &preset = (*m_catalog)[change.slot];
     if (!preset.is_available)
     {
+        // Nothing can play it, so there's nothing to check. Saving still has to know.
+        std::scoped_lock lock{m_edits_mutex};
+        store_edit(m_edits, preset, change.values);
+
         return;
     }
 
     m_change_checker.add({.slot = change.slot, .values = clean_values(preset.effects, change.values)});
-    start_check_timer();
-}
-
-void Processor::start_check_timer()
-{
     if (m_check_timer == nullptr)
     {
         m_check_timer = owned(Timer::create(&m_check_callback, CHECK_TIMER_MILLISECONDS));
@@ -408,10 +407,10 @@ void Processor::start_check_timer()
 
 void Processor::check_change(const PresetChange &change)
 {
-    auto &preset   = (*m_catalog)[change.slot];
-    bool  is_valid = change.values == preset.effects.values || m_preset_checker.check(*m_catalog, change.slot, change.values) == PresetCheck::Works;
+    auto &preset = (*m_catalog)[change.slot];
+    auto  result = change.values == preset.effects.values ? PresetCheck::Works : m_preset_checker.check(*m_catalog, change.slot, change.values);
     std::scoped_lock lock{m_edits_mutex};
-    if (is_valid)
+    if (result == PresetCheck::Works)
     {
         store_edit(m_edits, preset, change.values);
         m_rejected_slots.erase(change.slot);
@@ -419,7 +418,7 @@ void Processor::check_change(const PresetChange &change)
     }
     else
     {
-        m_rejected_slots.emplace(change.slot);
+        m_rejected_slots.insert_or_assign(change.slot, result);
     }
 }
 
@@ -432,13 +431,13 @@ void Processor::report_rejected_changes()
     }
 
     m_check_timer = nullptr;
-    for (auto &&slot : std::exchange(m_rejected_slots, {}))
+    for (auto &&[slot, result] : std::exchange(m_rejected_slots, {}))
     {
-        send_kept_values(slot);
+        send_kept_values(slot, result);
     }
 }
 
-void Processor::send_kept_values(std::size_t slot)
+void Processor::send_kept_values(std::size_t slot, PresetCheck result)
 {
     auto message = owned(allocateMessage());
     if (message == nullptr)
@@ -448,7 +447,7 @@ void Processor::send_kept_values(std::size_t slot)
 
     auto &preset = (*m_catalog)[slot];
     auto *kept   = find_edit(m_edits, preset);
-    write_preset_message(message, {.slot = slot, .values = kept != nullptr ? *kept : preset.effects.values});
+    write_preset_message(message, {.slot = slot, .values = kept != nullptr ? *kept : preset.effects.values, .result = result});
     sendMessage(message);
 }
 
@@ -478,6 +477,7 @@ void Processor::find_preset_values()
 void Processor::clear_sound()
 {
     m_effect->clear();
+
     for (auto &&channel : m_dry)
     {
         std::ranges::fill(channel, 0.0f);
@@ -682,7 +682,7 @@ tresult PLUGIN_API Processor::notify(Vst::IMessage *message)
         report_rejected_changes();
         for (auto &&slot : m_unchecked_slots)
         {
-            send_kept_values(slot);
+            send_kept_values(slot, PresetCheck::Unavailable);
         }
 
         return kResultOk;
@@ -783,7 +783,11 @@ double Processor::delay_milliseconds() const noexcept
 EffectSettings Processor::effect_settings() const
 {
     auto delay_mode = (DelayMode)std::lround(plain(Parameter::DelayType));
-    auto current    = values();
+
+    std::array<double, EFFECT_STEP_COUNT> places{};
+    std::ranges::transform(
+        std::span{m_values}.subspan<Parameter::QualityPlace, EFFECT_STEP_COUNT>(), places.begin(), [](auto &&value) { return value.load(); }
+    );
 
     return {
         .preset        = preset_slot(),
@@ -852,7 +856,7 @@ EffectSettings Processor::effect_settings() const
                 .packet_loss   = (float)(plain(Parameter::VoicePacketLoss) / 100.0),
             },
         .position = plain(Parameter::PositionRoom) >= 0.5 ? sound_position() : std::optional<SoundPosition>{},
-        .order    = effect_order(std::span{current}.subspan<Parameter::QualityPlace, EFFECT_STEP_COUNT>()),
+        .order    = effect_order(places),
         .seed     = (std::uint32_t)std::lround(plain(Parameter::Seed)),
     };
 }

@@ -35,7 +35,6 @@ constexpr std::array WAVE_NAMES{"Sine"sv, "Triangle"sv, "Square"sv, "Saw"sv, "Ra
 constexpr std::size_t DELAY_KIND    = 0;
 constexpr std::size_t DELAY_TIME    = 1;
 constexpr std::size_t FILTER_WIDTH  = 2;
-constexpr std::size_t REVERB_WOBBLE = 7;
 constexpr std::size_t REVERB_WIDTH  = 9;
 constexpr std::size_t REVERB_HEIGHT = 11;
 constexpr std::size_t WIDTH_DECAY   = 12;
@@ -627,9 +626,7 @@ std::vector<PresetKnob> find_knobs(ProcessorType type, const ProcessorValues &va
 
 PresetValues clean_values(const EnginePreset &preset, const PresetValues &values)
 {
-    auto placed = values;
-    placed.added.fill(ProcessorType::None);
-
+    auto            placed   = values;
     auto            original = preset;
     ProcessorPlaces places{};
     for (std::size_t i{}; i < values.added.size(); ++i)
@@ -647,7 +644,6 @@ PresetValues clean_values(const EnginePreset &preset, const PresetValues &values
         }
 
         places[i]                        = place;
-        placed.added[place.value()]      = values.added[i];
         placed.processors[place.value()] = values.processors[i];
         placed.is_off[place.value()]     = values.is_off[i];
     }
@@ -701,6 +697,16 @@ void store_edit(std::vector<PresetEdit> &edits, const CatalogPreset &preset, con
 
 std::vector<PresetEdit> clean_edits(const Catalog &catalog, std::vector<PresetEdit> edits)
 {
+    // `Catalog::find` picks the same preset, so its changes have to go along.
+    for (auto &&edit : edits)
+    {
+        auto slot = catalog.find_same(edit.game, edit.fingerprint);
+        if (slot && find_edit(edits, catalog[slot.value()]) == nullptr)
+        {
+            edit.game = catalog[slot.value()].identity.game;
+        }
+    }
+
     for (std::size_t slot = 1; slot < PRESET_SLOT_COUNT && !edits.empty(); ++slot)
     {
         auto &preset = catalog[slot];

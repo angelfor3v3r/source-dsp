@@ -38,6 +38,9 @@ public:
 
     void lower(const Block &block, std::span<StereoSample, KHZ11_FRAMES> khz11, std::span<StereoSample, KHZ22_FRAMES> khz22);
 
+    // Only makes the 22.05 kHz sound. Returns it from before it was moved to be as late as the 11.025 kHz one.
+    std::array<StereoSample, KHZ22_FRAMES> lower(const Block &block, std::span<StereoSample, KHZ22_FRAMES> khz22);
+
     // The low rate sound starts out at the front of the block, and fills the whole block afterwards. `rate` can't be `Khz44`.
     void raise(Engine &engine, Block &block, SoundRate rate);
 

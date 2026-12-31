@@ -284,7 +284,7 @@ const clap_plugin_gui_t ClapPlugin::EDITOR{
     {
         auto support = U::cast<IPlugViewContentScaleSupport>(self(plugin).m_view);
 
-        return support && support->setContentScaleFactor((float)scale) == kResultTrue;
+        return support != nullptr && support->setContentScaleFactor((float)scale) == kResultTrue;
     },
     .get_size =
         [](const clap_plugin_t *plugin, std::uint32_t *width, std::uint32_t *height)
@@ -569,18 +569,6 @@ bool ClapPlugin::text_to_value(Vst::ParamID parameter, const char *text, double 
     if (parameter >= PARAMETER_COUNT)
     {
         return false;
-    }
-
-    // The VST3 SDK can't read a switch's `On` and `Off`, so look for the step with this text.
-    for (std::int32_t i{}; i <= m_steps[parameter] && m_steps[parameter] != 0; ++i)
-    {
-        std::array<char, 128> step_text{};
-        if (value_to_text(parameter, i, step_text) && std::string_view{step_text.data()} == text)
-        {
-            value = i;
-
-            return true;
-        }
     }
 
     Vst::String128 string{};

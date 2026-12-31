@@ -22,14 +22,14 @@ namespace source_dsp
 namespace
 {
 
-constexpr auto FONT_PIXELS    = 13;
-constexpr auto SYMBOL_PIXELS  = 14;
-constexpr auto ROW_PADDING    = 2;
-constexpr auto HEADING_INDENT = 6;
-constexpr auto ITEM_INDENT    = 18;
-constexpr auto MARK_INDENT    = 2;
-constexpr auto TOOLTIP_WIDTH  = 320;
-constexpr auto TOOLTIP_OFFSET = 20;
+constexpr int FONT_PIXELS    = 13;
+constexpr int SYMBOL_PIXELS  = 14;
+constexpr int ROW_PADDING    = 2;
+constexpr int HEADING_INDENT = 6;
+constexpr int ITEM_INDENT    = 18;
+constexpr int MARK_INDENT    = 2;
+constexpr int TOOLTIP_WIDTH  = 320;
+constexpr int TOOLTIP_OFFSET = 20;
 
 // Longer menus get another column, so they don't go from the top of the screen to the bottom.
 constexpr auto MENU_HEIGHT = 0.65;

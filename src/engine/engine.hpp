@@ -97,6 +97,9 @@ enum class ProcessorType : std::int32_t
     RoomStereo,
 };
 
+// The place of the value for how much a `Reverb` moves its delays.
+constexpr std::size_t REVERB_WOBBLE = 7;
+
 constexpr std::size_t MAX_PROCESSOR_COUNT = 6;
 
 using ProcessorValues = std::array<float, 16>;
@@ -203,11 +206,19 @@ public:
     // Returns whether this engine's slots are like the ones that `copy_sound` knows. This starts some of the presets, so they all have to work.
     [[nodiscard]] bool knows_slots();
 
-    // Copies the echoes and tails of a slot to one that hasn't played yet, `volume` times as loud. Oscillators go on from where they are. For each
-    // effect of the new slot, `sources` has its place in the old one, and effects that weren't in there start silent. Returns false if there's
-    // nothing long enough to copy. Filters, diffusors and pitch shifters alone don't count, since a second of old input is all they need to sound
-    // right.
-    bool copy_sound(std::int32_t old_slot, std::int32_t new_slot, const ProcessorOrder &sources, float volume) noexcept;
+    // Copies the echoes and tails of a slot to another one, `volume` times as loud. Oscillators and choruses go on from where they are. For each
+    // effect of the new slot, `sources` has its place in the old one, and effects that weren't in there keep their own sound. With `has_replayed`,
+    // the new slot has already played the newest input, and only gets the echoes from before. Returns false if there's nothing long enough to copy.
+    // Filters, diffusors and pitch shifters alone don't count, since a second of old input is all they need to sound right.
+    bool copy_sound(std::int32_t old_slot, std::int32_t new_slot, const ProcessorOrder &sources, float volume, bool has_replayed = false) noexcept;
+
+    // Returns whether a copied sound fits exactly in another slot, because it has the same effects and delays. `sources` works like in `copy_sound`.
+    bool fits_exactly(std::int32_t old_slot, std::int32_t new_slot, const ProcessorOrder &sources) const noexcept;
+
+    // Fades the sound inside of the effects of two slots like that. Otherwise, a changed value makes a jump in there, which is heard once it comes
+    // back out. Call it after each block of the fade, with how much of the fade is done before and after that block. `volume` works like in
+    // `copy_sound`.
+    void fade_sound(std::int32_t old_slot, std::int32_t new_slot, float volume, std::int32_t frame_count, float start, float end) noexcept;
 
     // Changes a preset in the loaded file. A slot copies its preset when it starts, so slots already using it keep their sound.
     void set_parameter(std::int32_t preset, std::int32_t processor, std::int32_t parameter, float value) noexcept;

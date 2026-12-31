@@ -347,6 +347,51 @@ auto find_delay_lines(const ProcessorEntry &processor) noexcept
     return lines;
 }
 
+// Returns the part of an effect that moves its delay, or null if it doesn't have one.
+ModulatedDelayState *find_movement(const ProcessorEntry &processor) noexcept
+{
+    switch ((ProcessorType)processor.type)
+    {
+    case ProcessorType::Chorus:         return processor.state != nullptr ? ((ChorusState *)processor.state)->delay : nullptr;
+    case ProcessorType::ModulatedDelay: return (ModulatedDelayState *)processor.state;
+    default:                            return nullptr;
+    }
+}
+
+bool is_known_oscillator(const OscillatorState *oscillator) noexcept
+{
+    return oscillator != nullptr
+        && oscillator->wave != nullptr
+        && oscillator->length > 0
+        && oscillator->position >= 0
+        && oscillator->position < oscillator->length;
+}
+
+bool has_known_movement(const ProcessorEntry &processor) noexcept
+{
+    if ((ProcessorType)processor.type == ProcessorType::Chorus && !is_known_oscillator(((ChorusState *)processor.state)->oscillator))
+    {
+        return false;
+    }
+
+    auto *movement = find_movement(processor);
+    if (movement == nullptr)
+    {
+        return true;
+    }
+
+    auto *line     = movement->line;
+    auto  is_delay = [&](std::int32_t delay) noexcept { return delay >= 0 && delay <= line->length; };
+
+    return line != nullptr
+        && is_delay(line->old_delay)
+        && is_delay(line->delay)
+        && line->delay_mix >= 0
+        && line->delay_mix <= 4096
+        && movement->countdown >= 0
+        && movement->countdown <= movement->interval;
+}
+
 // Returns whether a playing effect looks like the structs say, so copying its sound can't touch anything else.
 bool is_known_processor(const ProcessorEntry &processor) noexcept
 {
@@ -388,20 +433,15 @@ bool is_known_processor(const ProcessorEntry &processor) noexcept
         break;
     }
 
-    case ProcessorType::Oscillator:
-    {
-        auto *oscillator = (OscillatorState *)processor.state;
-
-        return oscillator != nullptr
-            && oscillator->wave != nullptr
-            && oscillator->length > 0
-            && oscillator->position >= 0
-            && oscillator->position < oscillator->length;
-    }
-
-    case ProcessorType::Filter: return processor.state != nullptr;
+    case ProcessorType::Oscillator: return is_known_oscillator((OscillatorState *)processor.state);
+    case ProcessorType::Filter:     return processor.state != nullptr;
 
     default: return true;
+    }
+
+    if (!has_known_movement(processor))
+    {
+        return false;
     }
 
     return std::ranges::all_of(
@@ -417,7 +457,7 @@ bool is_known_processor(const ProcessorEntry &processor) noexcept
     );
 }
 
-void copy_filter(const FilterState *from, FilterState *to, float volume) noexcept
+void copy_filter(const FilterState *from, FilterState *to, float volume, float amount = 1.0f) noexcept
 {
     if (from == nullptr || to == nullptr)
     {
@@ -429,12 +469,21 @@ void copy_filter(const FilterState *from, FilterState *to, float volume) noexcep
 
     auto level = std::max(ONE + (float)to->feedback, 1.0f);
     auto gain  = volume * (ONE + (float)from->feedback) / level;
-    std::ranges::transform(from->samples, to->samples.begin(), [&](std::int32_t sample) { return (std::int32_t)((float)sample * gain); });
+    for (std::size_t i{}; i < from->samples.size(); ++i)
+    {
+        to->samples[i] = (std::int32_t)std::lerp((float)to->samples[i], (float)from->samples[i] * gain, amount);
+    }
 
     for (std::size_t i{}; i < from->next.size(); ++i)
     {
-        copy_filter(from->next[i], to->next[i], volume);
+        copy_filter(from->next[i], to->next[i], volume, amount);
     }
+}
+
+// `age` is how many samples ago it came in.
+auto *find_sample(const DelayLine &line, std::int32_t age) noexcept
+{
+    return line.samples + ((std::int32_t)(line.position - line.samples) + 1 + age) % (line.length + 1);
 }
 
 // Fits everything in a line into one with another length. That changes its pitch, but nothing gets cut off.
@@ -456,10 +505,8 @@ void stretch_delay_line(const DelayLine &from, DelayLine &to, float volume) noex
 
 // Copies a line so its echoes keep their timing and pitch. If the new line is shorter, what doesn't fit gets mixed into its start, so no echo gets
 // lost.
-void copy_delay_line(const DelayLine &from, DelayLine &to, float volume, bool is_diffusor) noexcept
+void copy_samples(const DelayLine &from, DelayLine &to, float volume, bool is_diffusor) noexcept
 {
-    copy_filter(from.filter, to.filter, volume);
-
     if (from.length <= 0 || to.length <= 0)
     {
         return;
@@ -480,6 +527,9 @@ void copy_delay_line(const DelayLine &from, DelayLine &to, float volume, bool is
 
         return;
     }
+
+    // It could have played some sound already.
+    std::fill_n(to.samples, to.length + 1, 0);
 
     // Cutting off a sound in the middle would click, so it fades there.
     constexpr std::int32_t FADE_FRAMES = 64;
@@ -547,12 +597,121 @@ void copy_delay_line(const DelayLine &from, DelayLine &to, float volume, bool is
 
     auto old_peak = find_peak(from) * volume;
     auto new_peak = find_peak(to);
-    if (new_peak > old_peak)
+    if (new_peak <= old_peak)
     {
-        for (auto &&sample : std::span{to.samples, (std::size_t)to.length + 1})
+        return;
+    }
+
+    // Only where they are, and it fades there as well. Otherwise, the next sound would be louder than the one before it, with a click in between.
+    auto mixed_length = from.length - to.length;
+    for (std::int32_t age{}; age < std::min(mixed_length, to.length); ++age)
+    {
+        auto  amount = std::min((float)std::min(age, mixed_length - age) / (float)FADE_FRAMES, 1.0f);
+        auto &sample = to.samples[(new_start + age) % (to.length + 1)];
+        sample       = (std::int32_t)((float)sample * std::lerp(1.0f, old_peak / new_peak, amount));
+    }
+}
+
+// The same, but for a line that has replayed the newest sound already. What it plays next and what comes in next only fit to that sound, or there's a
+// click. So the replay stays in those places, and the old echoes fade in around them.
+void add_old_echoes(const DelayLine &from, DelayLine &to, float volume) noexcept
+{
+    if (from.length <= 0 || to.length <= 0)
+    {
+        return;
+    }
+
+    constexpr std::int32_t MOST_FADE_FRAMES = 512;
+    struct Part
+    {
+        std::int32_t                                   place{};
+        std::array<std::int32_t, MOST_FADE_FRAMES * 2> samples{};
+    };
+
+    // Lines with a moving delay play from two places before their end. In other lines, at least one of these is the end.
+    auto                last  = to.length - 1;
+    auto                count = std::min(MOST_FADE_FRAMES, to.length / 4);
+    std::array<Part, 3> parts{};
+    parts[1].place = std::min(std::max(to.old_delay - 1, 0), last);
+    parts[2].place = std::min(std::max(to.delay - 1, 0), last);
+
+    // Goes through the samples around each place. `visit` gets the part's copy of a sample, the sample itself and how far it is from that place.
+    auto for_each_sample = [&](auto &&visit) noexcept
+    {
+        for (std::size_t i{}; i < parts.size(); ++i)
         {
-            sample = (std::int32_t)((float)sample * old_peak / new_peak);
+            auto &part = parts[i];
+            if (i == 2 && part.place == parts[1].place)
+            {
+                break;
+            }
+
+            for (auto age = std::max(part.place - count, 0); age < std::min(part.place + count, to.length); ++age)
+            {
+                visit(part.samples[(std::size_t)(age - part.place + count)], *find_sample(to, age), std::abs(age - part.place));
+            }
         }
+    };
+
+    float replayed_energy{};
+    for_each_sample(
+        [&](std::int32_t &replayed, std::int32_t sample, std::int32_t) noexcept
+        {
+            replayed         = sample;
+            replayed_energy += (float)sample * (float)sample;
+        }
+    );
+
+    copy_samples(from, to, volume, false);
+
+    float energy{};
+    for_each_sample([&](std::int32_t, std::int32_t sample, std::int32_t) noexcept { energy += (float)sample * (float)sample; });
+
+    // Echoes from before the replay would lose a part each time a slider moves, so they fade in faster if the replay is much quieter.
+    constexpr auto         QUIET_LEVEL        = 0.25f;
+    constexpr std::int32_t FEWEST_FADE_FRAMES = 64;
+
+    auto quiet_energy = energy * QUIET_LEVEL * QUIET_LEVEL;
+    auto speed        = quiet_energy > replayed_energy ? std::sqrt(replayed_energy / quiet_energy) : 1.0f;
+    auto fade_count   = std::max((std::int32_t)((float)count * speed), std::min(FEWEST_FADE_FRAMES, count));
+    for_each_sample(
+        [&](std::int32_t replayed, std::int32_t &sample, std::int32_t distance) noexcept
+        {
+            auto amount = std::min((float)distance / (float)fade_count, 1.0f);
+            sample      = (std::int32_t)std::lerp((float)replayed, (float)sample, amount);
+        }
+    );
+}
+
+void copy_oscillator(const OscillatorState &from, OscillatorState &to) noexcept
+{
+    if (from.length == to.length)
+    {
+        to.fraction = from.fraction;
+        to.position = from.position;
+    }
+}
+
+// Goes on where the old one was, so its delay keeps moving while its settings change.
+void copy_movement(const ModulatedDelayState &from, ModulatedDelayState &to) noexcept
+{
+    auto &old_line = *from.line;
+    auto &new_line = *to.line;
+    if (old_line.length <= 0 || new_line.length <= 0)
+    {
+        return;
+    }
+
+    auto scale = [&](std::int32_t delay) noexcept { return (std::int32_t)((std::int64_t)delay * new_line.length / old_line.length); };
+
+    new_line.old_delay = scale(old_line.old_delay);
+    new_line.delay     = scale(old_line.delay);
+    new_line.delay_mix = old_line.delay_mix;
+    to.is_moving       = from.is_moving;
+    to.progress        = from.progress;
+    if (from.interval > 0)
+    {
+        to.countdown = (std::int32_t)((std::int64_t)from.countdown * to.interval / from.interval);
     }
 }
 
@@ -969,7 +1128,109 @@ bool Engine::knows_slots()
     return is_known;
 }
 
-bool Engine::copy_sound(std::int32_t old_slot, std::int32_t new_slot, const ProcessorOrder &sources, float volume) noexcept
+bool Engine::fits_exactly(std::int32_t old_slot, std::int32_t new_slot, const ProcessorOrder &sources) const noexcept
+{
+    if (old_slot == NO_SLOT || new_slot == NO_SLOT)
+    {
+        return false;
+    }
+
+    // Both channels have the same effects.
+    auto *old_preset = m_slots[old_slot].presets[0];
+    auto *new_preset = m_slots[new_slot].presets[0];
+    if (old_preset == nullptr || new_preset == nullptr || old_preset->processor_count != new_preset->processor_count)
+    {
+        return false;
+    }
+
+    for (std::size_t i{}; i < (std::size_t)new_preset->processor_count; ++i)
+    {
+        // In another order, the echoes would get another sound.
+        auto &old_processor = old_preset->processors[i];
+        auto &new_processor = new_preset->processors[i];
+        if (sources[i] != i || old_processor.type != new_processor.type || old_processor.state == nullptr || new_processor.state == nullptr)
+        {
+            return false;
+        }
+
+        constexpr std::size_t DIFFUSOR_SIZE = 0;
+        auto                  type          = (ProcessorType)new_processor.type;
+
+        // The others either move by themselves or click with this. A changed reverb clicks too.
+        bool is_known =
+            type == ProcessorType::Filter
+            || (type == ProcessorType::Diffusor && old_processor.params[DIFFUSOR_SIZE] == new_processor.params[DIFFUSOR_SIZE])
+            || (type == ProcessorType::Reverb && new_processor.params[REVERB_WOBBLE] == 0.0f && old_processor.params == new_processor.params);
+        if (!is_known)
+        {
+            return false;
+        }
+
+        auto is_same = [](auto *old_line, auto *new_line) noexcept
+        { return old_line == nullptr || new_line == nullptr ? old_line == new_line : old_line->length == new_line->length; };
+        if (!std::ranges::equal(find_delay_lines(old_processor), find_delay_lines(new_processor), is_same))
+        {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+void Engine::fade_sound(std::int32_t old_slot, std::int32_t new_slot, float volume, std::int32_t frame_count, float start, float end) noexcept
+{
+    // Both slots get the same sound, so they also go on from the same one in the next block.
+    auto fade_filter = [&](FilterState *from, FilterState *to) noexcept
+    {
+        copy_filter(from, to, volume, 1.0f - end);
+        copy_filter(to, from, 1.0f / volume);
+    };
+
+    auto &from = m_slots[old_slot];
+    auto &to   = m_slots[new_slot];
+    for (std::size_t channel{}; channel < (std::size_t)std::min(from.channel_count, to.channel_count); ++channel)
+    {
+        auto *old_preset = from.presets[channel];
+        auto *new_preset = to.presets[channel];
+        for (std::size_t i{}; i < (std::size_t)new_preset->processor_count; ++i)
+        {
+            auto &old_processor = old_preset->processors[i];
+            auto &new_processor = new_preset->processors[i];
+            if ((ProcessorType)new_processor.type == ProcessorType::Filter)
+            {
+                fade_filter((FilterState *)old_processor.state, (FilterState *)new_processor.state);
+
+                continue;
+            }
+
+            auto old_lines = find_delay_lines(old_processor);
+            auto new_lines = find_delay_lines(new_processor);
+            for (std::size_t j{}; j < new_lines.size(); ++j)
+            {
+                auto *old_line = old_lines[j];
+                auto *new_line = new_lines[j];
+                if (old_line == nullptr || new_line == nullptr)
+                {
+                    continue;
+                }
+
+                for (std::int32_t age{}; age < std::min(frame_count, new_line->length); ++age)
+                {
+                    auto  amount     = std::lerp(end, start, (float)age / (float)frame_count);
+                    auto &old_sample = *find_sample(*old_line, age);
+                    auto &new_sample = *find_sample(*new_line, age);
+                    auto  sample     = std::lerp((float)old_sample * volume, (float)new_sample, amount);
+                    old_sample       = (std::int32_t)(sample / volume);
+                    new_sample       = (std::int32_t)sample;
+                }
+
+                fade_filter(old_line->filter, new_line->filter);
+            }
+        }
+    }
+}
+
+bool Engine::copy_sound(std::int32_t old_slot, std::int32_t new_slot, const ProcessorOrder &sources, float volume, bool has_replayed) noexcept
 {
     if (old_slot == NO_SLOT || new_slot == NO_SLOT)
     {
@@ -1020,44 +1281,73 @@ bool Engine::copy_sound(std::int32_t old_slot, std::int32_t new_slot, const Proc
                 continue;
             }
 
-            if ((ProcessorType)new_processor.type == ProcessorType::Filter)
+            // These only remember the newest sound, and a replay has that already.
+            auto type = (ProcessorType)new_processor.type;
+            if (has_replayed && (type == ProcessorType::Filter || type == ProcessorType::Pitch || type == ProcessorType::Diffusor))
+            {
+                continue;
+            }
+
+            if (type == ProcessorType::Filter)
             {
                 copy_filter((FilterState *)old_processor.state, (FilterState *)new_processor.state, volume);
 
                 continue;
             }
 
-            if ((ProcessorType)new_processor.type == ProcessorType::Pitch)
+            if (type == ProcessorType::Pitch)
             {
                 copy_pitch(*(PitchState *)old_processor.state, *(PitchState *)new_processor.state, volume);
 
                 continue;
             }
 
-            if ((ProcessorType)new_processor.type == ProcessorType::Oscillator)
+            if (type == ProcessorType::Oscillator)
             {
-                auto *old_oscillator = (OscillatorState *)old_processor.state;
-                auto *new_oscillator = (OscillatorState *)new_processor.state;
-                if (old_oscillator->length == new_oscillator->length)
-                {
-                    new_oscillator->fraction = old_oscillator->fraction;
-                    new_oscillator->position = old_oscillator->position;
-                    has_copied               = true;
-                }
+                copy_oscillator(*(OscillatorState *)old_processor.state, *(OscillatorState *)new_processor.state);
+                has_copied = true;
 
                 continue;
             }
 
-            bool is_diffusor = (ProcessorType)new_processor.type == ProcessorType::Diffusor;
+            bool is_diffusor = type == ProcessorType::Diffusor;
             auto old_lines   = find_delay_lines(old_processor);
             auto new_lines   = find_delay_lines(new_processor);
             for (std::size_t j{}; j < old_lines.size(); ++j)
             {
-                if (old_lines[j] != nullptr && new_lines[j] != nullptr)
+                if (old_lines[j] == nullptr || new_lines[j] == nullptr)
                 {
-                    copy_delay_line(*old_lines[j], *new_lines[j], volume, is_diffusor);
-                    has_copied = true;
+                    continue;
                 }
+
+                has_copied = true;
+                if (has_replayed)
+                {
+                    add_old_echoes(*old_lines[j], *new_lines[j], volume);
+                }
+                else
+                {
+                    copy_filter(old_lines[j]->filter, new_lines[j]->filter, volume);
+                    copy_samples(*old_lines[j], *new_lines[j], volume, is_diffusor);
+                }
+            }
+
+            // The effects after it have replayed another part of the movement, so changing it would click there.
+            if (has_replayed && new_preset->processor_count > 1)
+            {
+                continue;
+            }
+
+            auto *old_movement = find_movement(old_processor);
+            auto *new_movement = find_movement(new_processor);
+            if (old_movement != nullptr && new_movement != nullptr)
+            {
+                copy_movement(*old_movement, *new_movement);
+            }
+
+            if (type == ProcessorType::Chorus)
+            {
+                copy_oscillator(*((ChorusState *)old_processor.state)->oscillator, *((ChorusState *)new_processor.state)->oscillator);
             }
         }
     }

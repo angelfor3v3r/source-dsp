@@ -62,7 +62,7 @@ public:
     RoomProcess(const RoomProcess &)             = delete;
     RoomProcess &operator= (const RoomProcess &) = delete;
 
-    // Starts over from silence. These wait for the helper, which takes less than a millisecond, and return false once it's gone.
+    // Starts over from silence. These wait for the helper, which usually takes microseconds, and return false once it's gone.
     bool reset(const RoomValues &values, std::uint32_t seed) noexcept;
     bool restart_random(std::uint32_t seed) noexcept;
     bool process(std::span<StereoSample, FRAME_COUNT> frames) noexcept;

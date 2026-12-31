@@ -21,7 +21,7 @@ public:
     [[nodiscard]] static std::expected<Library, std::string> load(const std::filesystem::path &original_path, std::string_view own_dependency = {});
 
     // Loads the file itself instead of a copy, only to keep it loaded. If this fails, the DLLs that need it still load it themselves.
-    static Library hold(const std::filesystem::path &path) noexcept;
+    static Library hold(const std::filesystem::path &path);
 
     ~Library();
 

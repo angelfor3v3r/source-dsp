@@ -14,6 +14,7 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <span>
 #include <string>
@@ -114,7 +115,7 @@ enum Parameter : Steinberg::Vst::ParamID
 constexpr std::size_t PARAMETER_COUNT = 77;
 
 // `DelaySteps` counts these. A step is a 16th note, split like in FL Studio.
-constexpr auto TICKS_PER_STEP = 48;
+constexpr std::int32_t TICKS_PER_STEP = 48;
 
 // Only shows messages in the editor.
 constexpr Steinberg::Vst::ParamID STATUS_PARAMETER = 1000;
@@ -128,6 +129,7 @@ constexpr auto VOICE_CODEC_ATTRIBUTE = "Codec";
 constexpr auto PRESET_MESSAGE          = "Preset";
 constexpr auto PRESET_SLOT_ATTRIBUTE   = "Slot";
 constexpr auto PRESET_VALUES_ATTRIBUTE = "Values";
+constexpr auto PRESET_RESULT_ATTRIBUTE = "Result";
 
 // The controller sends this once it has loaded a project. The processor answers with the values it kept, for each changed preset that doesn't play.
 constexpr auto PROJECT_MESSAGE = "Project";
@@ -278,6 +280,9 @@ struct PresetChange
 {
     std::size_t  slot{};
     PresetValues values{};
+
+    // Only the processor's answers use this.
+    PresetCheck result{};
 };
 
 // Returns nothing if the message is something else.

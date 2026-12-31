@@ -167,6 +167,9 @@ public:
 
     FoundPreset find(const PresetIdentity &identity) const;
 
+    // Returns the slot of a preset that can play. If this game doesn't have it, another one with exactly the same preset is fine.
+    std::optional<std::size_t> find_same(PresetGame game, std::uint64_t fingerprint) const noexcept;
+
 private:
     // Keeps the engine's `tier0.dll` loaded. It takes a while to start, and it could start again for every engine and recording reader.
     Library m_dependency{};

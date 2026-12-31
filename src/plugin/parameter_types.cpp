@@ -7,22 +7,36 @@
 #include <pluginterfaces/vst/vsttypes.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
+#include <cstdint>
 #include <cstdlib>
 #include <format>
 #include <iterator>
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 
 using namespace Steinberg;
 
 namespace source_dsp
 {
 
+namespace
+{
+
+// Hosts can ask for the text of anything. The SDK throws if a list has no entry for it, and its text only has room for normal numbers.
+auto clean_normalized(double normalized)
+{
+    return std::isnan(normalized) ? 0.0 : std::clamp(normalized, 0.0, 1.0);
+}
+
+} // namespace
+
 Vst::ParamValue PLUGIN_API EffectParameter::toPlain(Vst::ParamValue normalized) const
 {
-    auto plain = to_plain(info.id, normalized);
+    auto plain = to_plain(info.id, clean_normalized(normalized));
 
     return info.stepCount != 0 ? std::round(plain) : plain;
 }
@@ -97,10 +111,31 @@ std::optional<double> PanParameter::read(const std::string &text) const
     return text.find_first_of("lL") != std::string::npos ? -std::abs(percent.value()) : percent.value();
 }
 
+void PLUGIN_API SwitchParameter::toString(Vst::ParamValue normalized, Vst::String128 string) const
+{
+    copy_text(std::string_view{toPlain(normalized) != 0.0 ? "On" : "Off"}, std::span{string, std::size(Vst::String128{})});
+}
+
+std::optional<double> SwitchParameter::read(const std::string &text) const
+{
+    auto is_text = [&](std::string_view name)
+    { return std::ranges::equal(text, name, [](std::uint8_t left, std::uint8_t right) { return std::tolower(left) == right; }); };
+    if (is_text("on"))
+    {
+        return 1.0;
+    }
+
+    if (is_text("off"))
+    {
+        return 0.0;
+    }
+
+    return parse_number(text);
+}
+
 Vst::ParamValue PLUGIN_API ListParameter::toPlain(Vst::ParamValue normalized) const
 {
-    // Hosts can ask for the text of anything, and the SDK throws if there's no entry for it.
-    return std::round(to_plain(info.id, std::clamp(normalized, 0.0, 1.0)));
+    return std::round(to_plain(info.id, clean_normalized(normalized)));
 }
 
 } // namespace source_dsp

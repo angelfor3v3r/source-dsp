@@ -63,7 +63,7 @@ const PresetValues *find_edit(std::span<const PresetEdit> edits, const CatalogPr
 // Adds, replaces or removes the preset's changed values. Its own values don't need an entry.
 void store_edit(std::vector<PresetEdit> &edits, const CatalogPreset &preset, const PresetValues &values);
 
-// Cleans the changed values from a saved project. Those of missing games stay as they are.
+// Cleans the changed values from a saved project. Those of missing games stay as they are, unless another game has the same preset.
 std::vector<PresetEdit> clean_edits(const Catalog &catalog, std::vector<PresetEdit> edits);
 
 enum class PresetCheck : std::uint8_t

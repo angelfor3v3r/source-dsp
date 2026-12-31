@@ -29,6 +29,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <format>
 #include <limits>
 #include <memory>
 #include <numbers>
@@ -36,6 +37,7 @@
 #include <ranges>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -68,6 +70,18 @@ auto largest_difference(std::span<const float> loud, std::span<const float> quie
     }
 
     return largest;
+}
+
+// A click bends a held sine much more sharply than the sine itself does.
+auto sharpest_bend(std::span<const float> audio) noexcept
+{
+    float sharpest{};
+    for (std::size_t i = 2; i < audio.size(); ++i)
+    {
+        sharpest = std::max(sharpest, std::abs(audio[i] - 2.0f * audio[i - 1] + audio[i - 2]));
+    }
+
+    return sharpest;
 }
 
 class EffectTest : public testing::Test
@@ -108,7 +122,7 @@ TEST_F(EffectTest, ReportsExactLatency)
     {
         m_effect->prepare(sample_rate, {});
 
-        // The timing of blocks against host samples takes up to 5.12 seconds to repeat, at 32 kHz.
+        // The timing of blocks against host samples takes up to 5.12 seconds to repeat, at 32 kHz. Only 44101 Hz takes longer than this.
         auto length = (std::size_t)sample_rate * 6;
         auto input  = make_silence(length);
         for (std::size_t i{}; i < input[0].size(); ++i)
@@ -1247,10 +1261,12 @@ TEST_F(EffectTest, VoiceIsAsLateAsItSays)
     }
 
     EXPECT_LT(match_without_packets(VoiceCodec::Celt), 0.3);
-    if (!codecs.has(VoiceCodec::Speex))
+    if (is_missing(GARRYS_MOD_APP_ID))
     {
-        GTEST_SKIP() << "Speex isn't installed, so only CELT was tested.";
+        GTEST_SKIP() << "Garry's Mod isn't installed, so only CELT was tested.";
     }
+
+    ASSERT_TRUE(codecs.has(VoiceCodec::Speex)) << codecs.error(VoiceCodec::Speex);
 
     for (std::size_t i = 1; i < 5; ++i)
     {
@@ -1740,6 +1756,243 @@ TEST_F(EffectTest, TremoloKeepsSwingingWhileItsRateMoves)
     EXPECT_GT(loudest, 0.23f);
 }
 
+TEST_F(EffectTest, ChorusKeepsMovingWhileItsRateMoves)
+{
+    EffectSettings settings{.rack = {.has_chorus = true, .chorus_rate = 1.0f, .chorus_mix = 1.0f}};
+    m_effect->prepare(44100.0, settings);
+
+    constexpr std::size_t PART_FRAMES = 512;
+
+    auto change = [&](std::size_t i) noexcept
+    {
+        settings.rack.chorus_rate = 1.0f + (float)i / 400.0f;
+        m_effect->set(settings);
+    };
+
+    // The delayed sine and the plain one cancel each other out more or less, depending on the delay.
+    auto  output   = play_sine(*m_effect, 400, PART_FRAMES, 1000.0, change);
+    auto  quietest = 1.0f;
+    float loudest{};
+    for (auto position = PART_FRAMES * 100; position < output.size(); position += PART_FRAMES)
+    {
+        auto level = peak(std::span{output}.subspan(position, PART_FRAMES));
+        quietest   = std::min(quietest, level);
+        loudest    = std::max(loudest, level);
+    }
+
+    EXPECT_LT(quietest, loudest * 0.7f);
+}
+
+// Every step used to play some old sound again, which didn't quite fit to the echoes. The feedback alone barely changes how loud a held note is.
+TEST_F(EffectTest, MovesDiffusorsWithoutWobbling)
+{
+    for (std::string_view preset : {"Source: Metallic Large", "Source: Long Tunnel Diffuse Huge", "Source: Room Empty Huge"})
+    {
+        SCOPED_TRACE(preset);
+
+        auto       &catalog = m_effect->catalog();
+        std::size_t slot{};
+        while (slot < PRESET_SLOT_COUNT && catalog.label(slot) != preset)
+        {
+            ++slot;
+        }
+
+        ASSERT_LT(slot, PRESET_SLOT_COUNT);
+
+        auto &effects = catalog[slot].effects;
+        ASSERT_EQ(effects.types[0], ProcessorType::Diffusor);
+
+        constexpr std::size_t PART_FRAMES = 1024;
+        constexpr std::size_t START_PART  = 100;
+        auto                  move        = [&](std::size_t i)
+        {
+            if (i < START_PART)
+            {
+                return;
+            }
+
+            constexpr std::size_t FEEDBACK  = 2;
+            auto                  changed   = effects.values;
+            changed.processors[0][FEEDBACK] = 0.2f + 0.005f * (float)(i - START_PART);
+            m_effect->set({.preset = slot, .preset_values = clean_values(effects, changed)});
+        };
+
+        // Every part has the same five waves in it, so only the preset can change how loud one is.
+        m_effect->prepare(44100.0, {.preset = slot});
+        auto  output = play_sine(*m_effect, START_PART + 100, PART_FRAMES, 5.0 * 44100.0 / PART_FRAMES, move);
+        float previous{};
+        float wobble{};
+        for (auto &&part : output | std::views::drop((START_PART - 1) * PART_FRAMES) | std::views::chunk(PART_FRAMES))
+        {
+            auto level = std::sqrt(std::ranges::fold_left(part, 0.0f, [](float sum, float sample) { return sum + sample * sample; }));
+            if (previous != 0.0f)
+            {
+                wobble = std::max(wobble, std::abs(level / previous - 1.0f));
+            }
+
+            previous = level;
+        }
+
+        // It used to be 0.07 to 0.26.
+        EXPECT_LT(wobble, 0.055f);
+    }
+}
+
+// Copied echoes used to start in the middle of a held note, or a new part of a diffusor started with nothing in it.
+TEST_F(EffectTest, ChangesPresetValuesWithoutClicks)
+{
+    struct Case
+    {
+        std::string_view preset{};
+        std::string_view knob{};
+        float            factor{};
+    };
+
+    constexpr std::array CASES{
+        Case{.preset = "Source: Tunnel Medium", .knob = "Stages", .factor = 2.0f},
+        Case{.preset = "Source: Courtyard Diffuse Huge", .knob = "Stages", .factor = 2.0f},
+        Case{.preset = "Source: Facing Away Delayed", .knob = "Time", .factor = 0.5f},
+        Case{.preset = "Source: Facing Away Delayed", .knob = "Time", .factor = 0.97f},
+        Case{.preset = "Source: Room Empty Huge", .knob = "Shortest delay", .factor = 0.97f},
+        Case{.preset = "Source: Chamber Medium", .knob = "Size", .factor = 0.5f},
+        Case{.preset = "Source: Water Large", .knob = "Depth", .factor = 10.0f},
+    };
+
+    auto &catalog = m_effect->catalog();
+    for (auto &&test : CASES)
+    {
+        SCOPED_TRACE(std::format("{} {} {}", test.preset, test.knob, test.factor));
+
+        std::size_t slot{};
+        while (slot < PRESET_SLOT_COUNT && catalog.label(slot) != test.preset)
+        {
+            ++slot;
+        }
+
+        ASSERT_LT(slot, PRESET_SLOT_COUNT);
+
+        auto &effects = catalog[slot].effects;
+        auto  changed = effects.values;
+        bool  has_moved{};
+        for (std::size_t i{}; i < changed.processors.size(); ++i)
+        {
+            for (auto &&knob : find_knobs(effects.types[i], effects.values.processors[i]))
+            {
+                if (knob.name == test.knob)
+                {
+                    changed.processors[i][knob.value] *= test.factor;
+                    has_moved                          = true;
+                }
+            }
+        }
+
+        ASSERT_TRUE(has_moved);
+
+        // Returns how sharply the held sine bends at most once it has settled, which a click makes much sharper.
+        auto play_note = [&](bool has_change)
+        {
+            constexpr std::size_t PART_FRAMES = 1024;
+            m_effect->prepare(44100.0, {.preset = slot});
+
+            auto change = [&](std::size_t i)
+            {
+                if (has_change && i == 100)
+                {
+                    m_effect->set({.preset = slot, .preset_values = clean_values(effects, changed)});
+                }
+            };
+            auto output = play_sine(*m_effect, 200, PART_FRAMES, 220.0, change);
+
+            return sharpest_bend(std::span{output}.subspan(PART_FRAMES * 90));
+        };
+
+        EXPECT_LT(play_note(true), play_note(false) * 3.0f);
+    }
+}
+
+// Pitch and the diffusor start without any sound in them, which used to be heard as a gap.
+TEST_F(EffectTest, TurnsEffectsOnWithoutAGap)
+{
+    EffectSettings pitch{.rack = {.has_pitch = true, .semitones = 5.0f}};
+    EffectSettings diffusor{.rack = {.has_diffusor = true, .diffusor_mix = 1.0f}};
+    for (auto &&settings : {pitch, diffusor})
+    {
+        SCOPED_TRACE(settings.rack.has_pitch);
+        m_effect->prepare(44100.0, {});
+
+        constexpr std::size_t PART_FRAMES = 1024;
+        auto                  change      = [&](std::size_t i)
+        {
+            if (i == 40)
+            {
+                m_effect->set(settings);
+            }
+        };
+        auto output = play_sine(*m_effect, 60, PART_FRAMES, 220.0, change);
+        for (std::size_t i = 38; i < 60; ++i)
+        {
+            EXPECT_GT(peak(std::span{output}.subspan(i * PART_FRAMES, PART_FRAMES)), 0.15f) << i;
+        }
+    }
+}
+
+// An effect that's only off for a moment remembers input that starts in the middle of a sound, which shouldn't be heard as a jump.
+TEST_F(EffectTest, TurnsEffectsOffAndOnWithoutClicks)
+{
+    EffectSettings chorus{.rack = {.has_chorus = true, .chorus_mix = 1.0f}};
+    EffectSettings diffusor{.rack = {.has_diffusor = true, .diffusor_mix = 1.0f}};
+    for (auto &&settings : {chorus, diffusor})
+    {
+        SCOPED_TRACE(settings.rack.has_chorus);
+
+        auto play_note = [&](bool turns_off)
+        {
+            m_effect->prepare(44100.0, settings);
+
+            constexpr std::size_t PART_FRAMES = 1024;
+            auto                  change      = [&](std::size_t i)
+            {
+                if (turns_off && (i == 40 || i == 41))
+                {
+                    m_effect->set(i == 40 ? EffectSettings{} : settings);
+                }
+            };
+            auto output = play_sine(*m_effect, 80, PART_FRAMES, 220.0, change);
+
+            return sharpest_bend(std::span{output}.subspan(PART_FRAMES * 30));
+        };
+        EXPECT_LT(play_note(true), play_note(false) * 8.0f);
+    }
+}
+
+// Turning it off and on again shouldn't bring back sound from before a stop.
+TEST_F(EffectTest, TurnsEffectsOnWithoutOldSound)
+{
+    EffectSettings settings{.rack = {.has_diffusor = true, .diffusor_mix = 1.0f}};
+    m_effect->prepare(44100.0, settings);
+    run(make_tone(22050, 22050, 0.25f, 440.0));
+    m_effect->clear();
+    m_effect->set({});
+    run(make_silence(512));
+    m_effect->set(settings);
+    EXPECT_EQ(peak(run(make_silence(22050))[0]), 0.0f);
+}
+
+// It used to depend a bit on the size that the last export had.
+TEST_F(EffectTest, ReverbDoesNotDependOnTheLastSize)
+{
+    auto play = [&](float size)
+    {
+        m_effect->prepare(44100.0, {.rack = {.has_reverb = true, .reverb_size = size, .reverb_decay = 0.8f, .reverb_mix = 1.0f}});
+
+        return run(make_tone(22050, 11025, 0.25f, 440.0))[0];
+    };
+
+    auto expected = play(100.0f);
+    play(300.0f);
+    EXPECT_TRUE(play(100.0f) == expected);
+}
+
 // Effects used to fade in at the start of playback, so the first sound was too quiet after a stop and not changed at all in an export.
 TEST_F(EffectTest, EffectsAreThereFromTheStart)
 {
@@ -1922,15 +2175,55 @@ TEST_F(EffectTest, SeedDecidesTheRandomParts)
 
     EXPECT_GT(random_presets, 10);
 
-    EffectSettings settings{.voice = {.is_on = true, .packet_loss = 0.3f}};
-    auto           first = render(settings, 1);
-    EXPECT_EQ(first, render(settings, 1));
-    EXPECT_NE(first, render(settings, 2));
+    for (auto &&codec : {VoiceCodec::Celt, VoiceCodec::Speex})
+    {
+        if (codec == VoiceCodec::Speex && is_missing(GARRYS_MOD_APP_ID))
+        {
+            continue;
+        }
 
-    // A stop starts the random parts over too, so playing the same thing again loses the same packets.
-    render(settings, 1);
-    m_effect->clear();
-    EXPECT_EQ(first, run(input));
+        EffectSettings settings{.voice = {.is_on = true, .codec = codec, .packet_loss = 0.3f}};
+        auto           first = render(settings, 1);
+        EXPECT_EQ(first, render(settings, 1)) << (std::int32_t)codec;
+        EXPECT_NE(first, render(settings, 2)) << (std::int32_t)codec;
+
+        // A stop starts the random parts over too, so playing the same thing again loses the same packets. Speex used to remember some of the old
+        // sound.
+        render(settings, 1);
+        m_effect->clear();
+        EXPECT_EQ(first, run(input)) << (std::int32_t)codec;
+    }
+}
+
+// The first few blocks after a stop used to play with the settings from before it.
+TEST_F(EffectTest, StartsWithNewSettingsAfterAStop)
+{
+    auto input = make_tone(22050, 22050, 0.25f, 440.0);
+    auto order = DEFAULT_EFFECT_ORDER;
+    std::ranges::reverse(order);
+
+    EffectSettings loud{.preset = 1, .rack = {.has_distortion = true, .drive_decibels = 12.0f, .distortion_mix = 1.0f}};
+    auto           reordered = loud;
+    reordered.order          = order;
+    auto low_quality         = loud;
+    low_quality.quality      = {.is_on = true, .rate = SoundRate::Khz11, .bits = 8};
+    auto spoken              = loud;
+    spoken.voice             = {.is_on = true};
+    auto placed              = loud;
+    placed.position          = SoundPosition{.distance = 120.0f};
+    std::array all{loud, EffectSettings{}, reordered, low_quality, spoken, placed};
+    for (std::size_t i{}; i < all.size(); ++i)
+    {
+        auto &next = all[(i + 1) % all.size()];
+        m_effect->prepare(44100.0, next);
+        auto expected = run(input);
+
+        m_effect->prepare(44100.0, all[i]);
+        run(input);
+        m_effect->set(next);
+        m_effect->clear();
+        EXPECT_EQ(run(input), expected) << i;
+    }
 }
 
 // Two reverbs take all of the engine's delays, so one more would crash it. The rack's filters share an engine with the delay. The filter's type and

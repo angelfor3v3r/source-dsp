@@ -25,6 +25,19 @@ InputHistory::Replay InputHistory::replay(std::size_t block_count) const noexcep
     return {.next = first, .fades_in = first != start};
 }
 
+bool InputHistory::is_silent(std::size_t block_count) const noexcept
+{
+    for (auto i = replay(block_count).next; i < m_end.load(); ++i)
+    {
+        if (std::ranges::any_of(m_blocks[i % m_blocks.size()], [](auto &&frame) { return frame.left != 0 || frame.right != 0; }))
+        {
+            return false;
+        }
+    }
+
+    return true;
+}
+
 Block InputHistory::take(Replay &replay) const noexcept
 {
     auto block = m_blocks[replay.next % m_blocks.size()];

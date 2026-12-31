@@ -35,9 +35,6 @@ public:
 
     void process(Block &block, const QualitySettings &settings);
 
-    // Forgets the old sound.
-    void clear() noexcept { m_state = {}; }
-
 private:
     struct State
     {

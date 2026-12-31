@@ -25,6 +25,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstddef>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -113,13 +114,15 @@ private:
     void load_edits(const std::vector<PresetEdit> &edits);
 
     void change_preset(const PresetChange &change);
-    void start_check_timer();
 
     // This runs on the checker's thread.
     void check_change(const PresetChange &change);
 
     void report_rejected_changes();
-    void send_kept_values(std::size_t slot);
+
+    // Tells the editor which values a preset has now, and why they aren't the ones it sent.
+    void send_kept_values(std::size_t slot, PresetCheck result);
+
     void find_preset_values();
 
     // Returns nothing while the position is off.
@@ -136,7 +139,9 @@ private:
     // own after a change of preset.
     std::mutex              m_edits_mutex{};
     std::vector<PresetEdit> m_edits{};
-    std::set<std::size_t>   m_rejected_slots{};
+
+    // The editor doesn't know about these yet.
+    std::map<std::size_t, PresetCheck> m_rejected_slots{};
 
     // These couldn't be checked, so they don't play. Saving still keeps them. They use the same mutex.
     std::set<std::size_t> m_unchecked_slots{};
@@ -160,7 +165,7 @@ private:
 
     std::chrono::steady_clock::time_point m_stop_time{};
 
-    // Whether the next block has to fade the old sound out.
+    // Whether the next block has to stop the old sound first.
     bool m_is_stopping{};
 
     // The old sound fading out after a stop, and how much of it has been played. It gets added to the new sound, so a note right after the stop

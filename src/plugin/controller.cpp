@@ -302,10 +302,16 @@ tresult PLUGIN_API Controller::initialize(FUnknown *context)
     add_range(STR16("Delay Feedback"), Parameter::DelayFeedback, STR16("%"), 0);
     add_range(STR16("Delay Tone"), Parameter::DelayTone, STR16("Hz"), 0);
 
-    parameters.addParameter(STR16("Bypass"), nullptr, 1, 0.0, Vst::ParameterInfo::kCanAutomate | Vst::ParameterInfo::kIsBypass, Parameter::Bypass);
+    auto add_switch = [this](const Vst::TChar *title, Vst::ParamID parameter, int32 flags = Vst::ParameterInfo::kCanAutomate)
+    {
+        auto &range = PARAMETER_RANGES[parameter];
+        parameters.addParameter(new SwitchParameter{title, parameter, nullptr, range.minimum, range.maximum, range.initial, 1, flags});
+    };
+
+    add_switch(STR16("Bypass"), Parameter::Bypass, Vst::ParameterInfo::kCanAutomate | Vst::ParameterInfo::kIsBypass);
 
     add_list(STR16("Delay Filter"), Parameter::DelayFilterType, {STR16("Off"), STR16("Lowpass"), STR16("Highpass"), STR16("Bandpass")});
-    parameters.addParameter(STR16("Delay Tempo Sync"), nullptr, 1, 0.0, Vst::ParameterInfo::kCanAutomate, Parameter::DelaySync);
+    add_switch(STR16("Delay Tempo Sync"), Parameter::DelaySync);
 
     auto &steps = PARAMETER_RANGES[Parameter::DelaySteps];
     parameters.addParameter(new StepsParameter{
@@ -325,9 +331,6 @@ tresult PLUGIN_API Controller::initialize(FUnknown *context)
 
     add_range(STR16("Delay Sample Rate"), Parameter::DelaySampleRate, STR16("Hz"), 0);
     add_range(STR16("Delay Bits"), Parameter::DelayBits, nullptr, 0);
-
-    auto add_switch = [this](const Vst::TChar *title, Parameter parameter)
-    { parameters.addParameter(title, nullptr, 1, PARAMETER_RANGES[parameter].initial, Vst::ParameterInfo::kCanAutomate, parameter); };
 
     add_switch(STR16("Distortion"), Parameter::DistortionOn);
     add_range(STR16("Distortion Drive"), Parameter::DistortionDrive, STR16("dB"), 1);
@@ -523,18 +526,29 @@ tresult PLUGIN_API Controller::notify(Vst::IMessage *message)
         return kResultTrue;
     }
 
-    // The processor only answers when the values would crash the engine, or when it couldn't find out. It keeps those as they are.
+    // The processor only answers when the values would crash the engine, or when it couldn't find out.
     auto change = read_preset_message(message);
     if (change)
     {
         auto &preset  = (*m_catalog)[change->slot];
         auto *edit    = find_edit(m_edits, preset);
         bool  is_kept = edit != nullptr && *edit == change->values;
+        auto  title   = m_catalog->title(change->slot);
         store_edit(m_edits, preset, change->values);
         mark_preset_menu();
-        m_preset_message =
-            is_kept ? std::format("Couldn't test your changes to {}, so they don't play. They still get saved.", m_catalog->label(change->slot))
-                    : "The engine can't play that, so it was changed back. Removing an effect could help.";
+        if (change->result == PresetCheck::Refused)
+        {
+            m_preset_message = std::format("{} can't play that, so it was changed back. Try removing an effect.", title);
+        }
+        else if (is_kept)
+        {
+            m_preset_message = std::format("Couldn't test your changes to {}. They're saved, but don't play.", title);
+        }
+        else
+        {
+            m_preset_message = std::format("Couldn't test your change to {}, so it was changed back.", title);
+        }
+
         update_status();
         update_views();
 
@@ -839,9 +853,13 @@ void Controller::didOpen(VSTGUI::VST3Editor *editor)
     m_editor = editor;
     editor->getFrame()->registerKeyboardHook(this);
 
-    // The layout has the display in it, so this is the size with it.
-    VSTGUI::CPoint smallest{};
-    editor->getEditorSizeConstrains(smallest, m_full_size);
+    // The layout has the display in it, so this is the size with it. A host can open the same window again, and then it could be without.
+    if (m_full_size == VSTGUI::CPoint{})
+    {
+        VSTGUI::CPoint smallest{};
+        editor->getEditorSizeConstrains(smallest, m_full_size);
+    }
+
     start_views();
     show_load_time();
 }

@@ -399,8 +399,8 @@ TEST_F(ProcessorTest, StoppingCutsTheTail)
         float largest_step{};
     };
 
-    // Measures the half second after the stop.
-    auto tail = [&](bool is_stopped, std::chrono::milliseconds length = {})
+    // Measures the half second after the stop. With buffers shorter than the fade, it stops again in the middle of it.
+    auto tail = [&](std::size_t buffer_frames, bool is_stopped, std::chrono::milliseconds length = {})
     {
         Player player{values};
         auto  &processor = player.processor();
@@ -423,7 +423,17 @@ TEST_F(ProcessorTest, StoppingCutsTheTail)
                 audio[0][j] = audio[1][j] = 0.5f * (float)std::sin((double)(i * 1000 + j) * 0.05);
             }
 
-            player.play(audio, 0, 1000);
+            for (std::size_t j{}; j < 1000; j += buffer_frames)
+            {
+                if (i == 24 && j == buffer_frames && is_stopped)
+                {
+                    processor.setProcessing(false);
+                    processor.setProcessing(true);
+                }
+
+                player.play(audio, j, std::min(buffer_frames, 1000 - j));
+            }
+
             for (std::size_t j{}; j < 1000 && i >= 24; ++j)
             {
                 for (std::size_t k{}; k < 2; ++k)
@@ -440,16 +450,20 @@ TEST_F(ProcessorTest, StoppingCutsTheTail)
 
         return result;
     };
+    for (auto &&buffer_frames : {(std::size_t)1000, (std::size_t)100})
+    {
+        SCOPED_TRACE(buffer_frames);
 
-    auto ringing = tail(false);
-    auto stopped = tail(true);
-    auto resumed = tail(true, std::chrono::milliseconds{100});
-    EXPECT_GT(ringing.loudest_rest, 0.1f);
-    EXPECT_GT(stopped.loudest_start, 0.05f);
-    EXPECT_LT(stopped.loudest_rest, 0.001f);
-    EXPECT_LT(stopped.largest_step, ringing.largest_step * 1.05f);
-    EXPECT_LT(resumed.loudest_start, 0.001f);
-    EXPECT_LT(resumed.loudest_rest, 0.001f);
+        auto ringing = tail(buffer_frames, false);
+        auto stopped = tail(buffer_frames, true);
+        auto resumed = tail(buffer_frames, true, std::chrono::milliseconds{100});
+        EXPECT_GT(ringing.loudest_rest, 0.1f);
+        EXPECT_GT(stopped.loudest_start, 0.05f);
+        EXPECT_LT(stopped.loudest_rest, 0.001f);
+        EXPECT_LT(stopped.largest_step, ringing.largest_step * 1.05f);
+        EXPECT_LT(resumed.loudest_start, 0.001f);
+        EXPECT_LT(resumed.loudest_rest, 0.001f);
+    }
 }
 
 // The fade of the old sound used to swallow the start of a note right after the stop, and the rest of the note cut in with a click.
@@ -460,7 +474,7 @@ TEST_F(ProcessorTest, StartsANoteRightAfterAStop)
     values[Parameter::DiffuseOn]  = 1.0;
     values[Parameter::ReverbOn]   = 1.0;
     constexpr std::size_t FRAMES  = 1000;
-    auto                  note_of = [&](std::chrono::milliseconds stop_length)
+    auto                  note_of = [&](std::size_t buffer_frames, std::chrono::milliseconds stop_length, std::chrono::milliseconds wait_length = {})
     {
         Player player{values};
         auto  &processor = player.processor();
@@ -474,6 +488,7 @@ TEST_F(ProcessorTest, StartsANoteRightAfterAStop)
                 processor.setProcessing(false);
                 std::this_thread::sleep_for(stop_length);
                 processor.setProcessing(true);
+                std::this_thread::sleep_for(wait_length);
             }
 
             auto audio = make_silence(FRAMES);
@@ -482,7 +497,10 @@ TEST_F(ProcessorTest, StartsANoteRightAfterAStop)
                 audio[0][j] = audio[1][j] = 0.5f * (float)std::sin((double)((i % 20) * FRAMES + j) * 0.05);
             }
 
-            player.play(audio, 0, FRAMES);
+            for (std::size_t j{}; j < FRAMES; j += buffer_frames)
+            {
+                player.play(audio, j, std::min(buffer_frames, FRAMES - j));
+            }
 
             if (i >= 20)
             {
@@ -493,15 +511,21 @@ TEST_F(ProcessorTest, StartsANoteRightAfterAStop)
         return note;
     };
 
-    // Nothing is left to fade after a longer stop.
-    auto note     = note_of({});
-    auto expected = note_of(std::chrono::milliseconds{200});
-    ASSERT_EQ(note.size(), expected.size());
-    EXPECT_GT(std::ranges::max(expected), 0.1f);
+    for (auto &&buffer_frames : {FRAMES, (std::size_t)96})
+    {
+        SCOPED_TRACE(buffer_frames);
 
-    // The old sound fades out in the first 10 ms.
-    constexpr std::ptrdiff_t FADE_FRAMES = 480;
-    EXPECT_TRUE(std::equal(note.begin() + FADE_FRAMES, note.end(), expected.begin() + FADE_FRAMES));
+        // Nothing is left to fade after a longer stop, or if the first buffer after it comes late.
+        auto note     = note_of(buffer_frames, {});
+        auto expected = note_of(buffer_frames, std::chrono::milliseconds{200});
+        ASSERT_EQ(note.size(), expected.size());
+        EXPECT_GT(std::ranges::max(expected), 0.1f);
+        EXPECT_EQ(note_of(buffer_frames, {}, std::chrono::milliseconds{200}), expected);
+
+        // The old sound fades out in the first 10 ms.
+        constexpr std::ptrdiff_t FADE_FRAMES = 480;
+        EXPECT_TRUE(std::equal(note.begin() + FADE_FRAMES, note.end(), expected.begin() + FADE_FRAMES));
+    }
 }
 
 // Turns every position knob back and forth, one step per host buffer like automation does.
@@ -667,6 +691,67 @@ TEST(ParametersTest, OpensChangesFromOlderVersions)
     auto opened     = read_state(older);
     ASSERT_TRUE(opened);
     EXPECT_EQ(opened->edits, state.edits);
+}
+
+// A newer version can have more games, and this one has to skip their changes without losing the rest.
+TEST(ParametersTest, OpensProjectsWithUnknownGames)
+{
+    constexpr auto UNKNOWN_GAME = (PresetGame)PRESET_GAME_COUNT;
+    PluginState    state{
+        .values = default_values(),
+        .preset = PresetIdentity{.game = UNKNOWN_GAME, .name = "New", .fingerprint = 1},
+        .edits  = {
+            {.game = PresetGame::Source, .fingerprint = 1},
+            {.game = UNKNOWN_GAME, .fingerprint = 2},
+            {.game = PresetGame::HalfLife, .fingerprint = 3},
+        },
+    };
+    state.edits[0].values.added[1]         = ProcessorType::Delay;
+    state.edits[1].values.added[2]         = ProcessorType::Filter;
+    state.edits[2].values.added[3]         = ProcessorType::RoomDelay;
+    state.edits[2].values.processors[0][1] = 0.5f;
+
+    auto stream = owned(new MemoryStream{});
+    ASSERT_TRUE(write_state(stream, state));
+    stream->seek(0, IBStream::kIBSeekSet, nullptr);
+
+    auto opened = read_state(stream);
+    ASSERT_TRUE(opened);
+    EXPECT_EQ(opened->preset, state.preset);
+    state.edits.erase(state.edits.begin() + 1);
+    EXPECT_EQ(opened->edits, state.edits);
+}
+
+TEST(ParametersTest, KeepsLongNames)
+{
+    PluginState state{
+        .values = default_values(),
+        .preset = PresetIdentity{.game = PresetGame::Source, .name = std::string(200, 'a'), .fingerprint = 1},
+        .edits  = {{.game = PresetGame::Source, .fingerprint = 1}},
+    };
+
+    auto stream = owned(new MemoryStream{});
+    ASSERT_TRUE(write_state(stream, state));
+    stream->seek(0, IBStream::kIBSeekSet, nullptr);
+
+    auto opened = read_state(stream);
+    ASSERT_TRUE(opened);
+    ASSERT_TRUE(opened->preset);
+    EXPECT_EQ(opened->preset->name, state.preset->name);
+    EXPECT_EQ(opened->edits, state.edits);
+}
+
+// Every change takes much more memory than it does in the file, so a broken project could use up a lot of it.
+TEST(ParametersTest, LimitsHowManyChangesItOpens)
+{
+    PluginState state{.values = default_values(), .edits{PRESET_SLOT_COUNT + 100, {.game = PresetGame::Source, .fingerprint = 1}}};
+    auto        stream = owned(new MemoryStream{});
+    ASSERT_TRUE(write_state(stream, state));
+    stream->seek(0, IBStream::kIBSeekSet, nullptr);
+
+    auto opened = read_state(stream);
+    ASSERT_TRUE(opened);
+    EXPECT_EQ(opened->edits.size(), PRESET_SLOT_COUNT);
 }
 
 TEST(ParametersTest, OnlyAddsEffectsThatFit)
@@ -1086,10 +1171,7 @@ TEST_F(ProcessorTest, PlaysAndKeepsAddedEffects)
         EXPECT_NE(alone_audio, added_audio);
     }
 
-    if (engines.empty())
-    {
-        GTEST_SKIP() << "No game is installed.";
-    }
+    EXPECT_FALSE(engines.empty());
 }
 
 namespace
@@ -1165,20 +1247,32 @@ TEST_F(ProcessorTest, KeepsValuesThatCouldNotBeChecked)
     std::array<wchar_t, 32768> old_folder{};
     ASSERT_NE(GetEnvironmentVariable(L"TMP", old_folder.data(), old_folder.size()), 0u);
 
-    auto folder = std::filesystem::temp_directory_path() / "source-dsp-tests" / "KeepsValuesThatCouldNotBeChecked";
+    auto folder = std::filesystem::temp_directory_path() / "source-dsp-tests" / std::to_string(GetCurrentProcessId());
     std::filesystem::create_directories(folder);
     ASSERT_TRUE(write_file(folder / "source-dsp", ""));
     SetEnvironmentVariable(L"TMP", folder.c_str());
     load(player.processor(), project);
-    SetEnvironmentVariable(L"TMP", old_folder.data());
-    std::filesystem::remove_all(folder);
+
+    // This one can't be checked either, so it goes back to the project's.
+    auto another           = owned(new Vst::HostMessage{});
+    auto switched_off      = changed;
+    switched_off.is_off[0] = true;
+    write_preset_message(another, {.slot = slot, .values = switched_off});
+    EXPECT_EQ(player.processor().notify(another), kResultOk);
 
     auto request = owned(new Vst::HostMessage{});
     request->setMessageID(PROJECT_MESSAGE);
     EXPECT_EQ(player.processor().notify(request), kResultOk);
-    ASSERT_EQ(editor.changes().size(), 1);
-    EXPECT_EQ(editor.changes()[0].slot, slot);
-    EXPECT_EQ(editor.changes()[0].values, changed);
+    SetEnvironmentVariable(L"TMP", old_folder.data());
+    std::filesystem::remove_all(folder);
+
+    ASSERT_EQ(editor.changes().size(), 2);
+    for (auto &&change : editor.changes())
+    {
+        EXPECT_EQ(change.slot, slot);
+        EXPECT_EQ(change.values, changed);
+        EXPECT_EQ(change.result, PresetCheck::Unavailable);
+    }
 
     EXPECT_EQ(player.play(make_sine()), own_audio);
 
@@ -1204,6 +1298,41 @@ TEST_F(ProcessorTest, KeepsValuesThatCouldNotBeChecked)
     EXPECT_EQ(restart_and_play(player), restart_and_play(checked));
 
     player.processor().disconnect(&editor);
+}
+
+// Nothing can play these, but the project still has them.
+TEST_F(ProcessorTest, ResetsPresetsOfMissingGames)
+{
+    auto catalog = Catalog::shared();
+    auto slot    = find_slot(*catalog, [](auto &&preset) { return !preset.is_available && preset.identity.fingerprint != 0; });
+    if (slot == PRESET_SLOT_COUNT)
+    {
+        GTEST_SKIP() << "Every game is installed.";
+    }
+
+    auto       &preset = (*catalog)[slot];
+    PluginState project{
+        .values = default_values(),
+        .edits  = {{.game = preset.identity.game, .fingerprint = preset.identity.fingerprint}},
+    };
+    project.edits[0].values.processors[0][0] = 0.5f;
+
+    Player player{default_values()};
+    load(player.processor(), project);
+    auto change_to = [&](const PresetValues &values)
+    {
+        auto message = owned(new Vst::HostMessage{});
+        write_preset_message(message, {.slot = slot, .values = values});
+        EXPECT_EQ(player.processor().notify(message), kResultOk);
+
+        return save(player.processor()).value().edits;
+    };
+
+    EXPECT_EQ(save(player.processor()).value().edits, project.edits);
+    EXPECT_TRUE(change_to(preset.effects.values).empty());
+
+    // Undo brings them back.
+    EXPECT_EQ(change_to(project.edits[0].values), project.edits);
 }
 
 // The check runs on its own thread, but only the window's thread can tell the editor about it.
@@ -1278,6 +1407,7 @@ TEST_F(ProcessorTest, ChangesRefusedValuesBack)
     ASSERT_EQ(editor.changes().size(), 1);
     EXPECT_EQ(editor.changes()[0].slot, slot);
     EXPECT_EQ(editor.changes()[0].values, accepted);
+    EXPECT_EQ(editor.changes()[0].result, PresetCheck::Refused);
     EXPECT_EQ(editor.thread(), std::this_thread::get_id());
 
     auto saved = save(*processor);
@@ -1318,6 +1448,13 @@ TEST_F(ProcessorTest, KeepsLostPresetUntilAnotherIsPicked)
     ASSERT_TRUE(state);
     EXPECT_EQ(state->preset, lost);
     EXPECT_EQ(state->values[Parameter::PresetIndex], 0.0);
+
+    // From a newer version that has one more game.
+    lost.game = (PresetGame)PRESET_GAME_COUNT;
+    load(*processor, {.values = values, .preset = lost});
+    state = save(*processor);
+    ASSERT_TRUE(state);
+    EXPECT_EQ(state->preset, lost);
 
     // Hosts send empty blocks when they only have parameter changes.
     int32                 index{};

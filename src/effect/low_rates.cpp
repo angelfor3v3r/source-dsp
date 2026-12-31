@@ -54,6 +54,11 @@ double lowpass_tap(double position, double cutoff, double half_width) noexcept
 
 void LowRates::lower(const Block &block, std::span<StereoSample, KHZ11_FRAMES> khz11, std::span<StereoSample, KHZ22_FRAMES> khz22)
 {
+    m_second_halver.process(lower(block, khz22), khz11);
+}
+
+std::array<StereoSample, LowRates::KHZ22_FRAMES> LowRates::lower(const Block &block, std::span<StereoSample, KHZ22_FRAMES> khz22)
+{
     std::array<StereoSample, KHZ22_FRAMES> half{};
     m_first_halver.process(block, half);
 
@@ -62,7 +67,7 @@ void LowRates::lower(const Block &block, std::span<StereoSample, KHZ11_FRAMES> k
     std::copy(half.begin(), half.end() - FILTER_CENTER, position);
     std::copy(half.end() - FILTER_CENTER, half.end(), m_padding.begin());
 
-    m_second_halver.process(half, khz11);
+    return half;
 }
 
 void LowRates::raise(Engine &engine, Block &block, SoundRate rate)

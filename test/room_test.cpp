@@ -29,6 +29,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <utility>
 #include <vector>
 
 // clang-format off
@@ -181,6 +182,40 @@ TEST_F(RoomTest, ChangesRoomsWithoutClicks)
     // The tunnels distort loud bass, which makes steps of 0.08 by itself. A click would jump by about as much as the whole wave.
     EXPECT_GT(largest_step(audio), 0.0f);
     EXPECT_LT(largest_step(audio), 0.1f);
+}
+
+// Part of the dry sound stays when a sound has a position, and it's late while a room plays. It used to jump there and back.
+TEST_F(RoomTest, ChangesRoomsWithoutClicksWhenPlaced)
+{
+    auto settings = [](std::size_t slot) noexcept { return EffectSettings{.preset = slot, .position = SoundPosition{.distance = 120.0f}}; };
+    m_effect->prepare(ENGINE_SAMPLE_RATE, settings(0), true);
+
+    auto change = [&](std::size_t i) { m_effect->set(settings(i % 2 == 0 ? 0 : m_slots[i / 2])); };
+    auto audio  = play_sine(*m_effect, m_slots.size() * 2, BLOCK_FRAMES * 12, 200.0, change);
+    EXPECT_GT(largest_step(audio), 0.0f);
+    EXPECT_LT(largest_step(audio), 0.1f);
+}
+
+// The dry sound is late right away then, instead of fading from where it was before the stop.
+TEST_F(RoomTest, StartsPlacedAfterAStop)
+{
+    EffectSettings preset{.position = SoundPosition{.distance = 120.0f}};
+    EffectSettings room{.preset = m_slots[0], .position = SoundPosition{.distance = 120.0f}};
+    auto           play = [&] { return play_sine(*m_effect, 20, BLOCK_FRAMES, 200.0, [](std::size_t) {}); };
+    for (auto &&[before, after] : {std::pair{preset, room}, std::pair{room, preset}})
+    {
+        // Playing it once first makes sure that nothing is left from other settings.
+        m_effect->prepare(ENGINE_SAMPLE_RATE, after, true);
+        play();
+        m_effect->clear();
+        auto expected = play();
+
+        m_effect->prepare(ENGINE_SAMPLE_RATE, before, true);
+        play();
+        m_effect->set(after);
+        m_effect->clear();
+        EXPECT_TRUE(play() == expected) << after.preset;
+    }
 }
 
 // Every change makes a new room, which has no sound in it yet. We found that this cut off the old one's tail.

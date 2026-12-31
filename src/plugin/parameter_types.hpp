@@ -51,6 +51,19 @@ private:
     std::optional<double> read(const std::string &text) const override;
 };
 
+// Shows `On` and `Off`.
+class SwitchParameter final : public EffectParameter
+{
+public:
+    using EffectParameter::EffectParameter;
+
+    void PLUGIN_API toString(Steinberg::Vst::ParamValue normalized, Steinberg::Vst::String128 string) const override;
+
+private:
+    // Takes those in any case, and also numbers. The SDK shows them too, but says that it could read them and then leaves the switch as it is.
+    std::optional<double> read(const std::string &text) const override;
+};
+
 // Picks the same entry as the processor when automation stops between two.
 class ListParameter final : public Steinberg::Vst::StringListParameter
 {

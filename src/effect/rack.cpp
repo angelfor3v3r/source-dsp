@@ -50,6 +50,10 @@ Rack::Rack(Engine &engine, Engine &delay_engine) :
 
 Rack::DryLevels Rack::measure_dry_levels(Engine &engine)
 {
+    // The level also depends on the size a little, and an earlier `Rack` could have left another one here.
+    engine.set_parameter(REVERB_PRESET, 0, REVERB_LONGEST, 100.0f);
+    engine.set_parameter(REVERB_PRESET, 0, REVERB_SHORTEST, 30.0f);
+
     constexpr std::int32_t IMPULSE = 1 << 17;
     DryLevels              levels{};
     for (std::size_t i{}; i < levels.size(); ++i)

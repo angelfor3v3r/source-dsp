@@ -58,11 +58,18 @@ public:
     // lost.
     void reset(std::int32_t preset, std::optional<SlotLevels> levels = {}, bool fades_in = true);
 
-    // Forgets the old sound and keeps the preset and its levels.
-    void clear() { reset(m_preset, m_levels); }
+    // Like `reset`, but the preset plays what `remember` got first, as if it had been on already. This plays all of it at once, so it's only for
+    // short replays.
+    void restart(std::int32_t preset, std::optional<SlotLevels> levels = {});
 
-    // The same, but for the start of playback.
-    void restart() { reset(m_preset, m_levels, false); }
+    // Ends a fade and keeps the old input. Nothing plays until `reset` or `restart`.
+    void stop();
+
+    // Takes the input while nothing plays, instead of `process`.
+    void remember(const Block &block) noexcept { m_history.push(block); }
+
+    // Forgets the old input, so `restart` doesn't play it.
+    void forget_input() noexcept { m_history.clear(); }
 
     // Plays some of the old input early, so the next `process` has less left to do. `frame_count` is how much of the next block there is so far. This
     // doesn't change the sound.
@@ -74,6 +81,12 @@ private:
     void run(std::int32_t slot, const std::optional<SlotLevels> &levels, Block &block);
     void release_previous();
 
+    // How much louder the sound is in the new slot than in the old one.
+    float volume_change() const noexcept;
+
+    // Copies what's still ringing in the old slot to the new one. Returns whether there was anything.
+    bool copy_sound(bool has_replayed);
+
     Engine                     &m_engine;
     std::int32_t                m_preset{};
     std::int32_t                m_slot{};
@@ -81,6 +94,12 @@ private:
     std::optional<std::int32_t> m_previous_slot{};
     std::optional<SlotLevels>   m_previous_levels{};
     std::int32_t                m_faded_blocks{};
+
+    // Which effects of the old slot the ones in the new slot continue.
+    std::optional<ProcessorOrder> m_sources{};
+
+    // Whether the sound inside of the effects also fades.
+    bool m_fades_inside{};
 
     InputHistory                        m_history;
     std::size_t                         m_replay_blocks{};

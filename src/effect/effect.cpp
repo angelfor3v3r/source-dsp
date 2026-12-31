@@ -120,9 +120,8 @@ void Effect::prepare(double sample_rate, const EffectSettings &settings, bool is
         m_output[i].clear();
     }
 
-    // Run silence through one sample at a time to find how far the output can fall behind. This covers every way the engine's blocks can line up with
-    // the host's samples, plus a second for the resamplers to start. Odd sample rates have too many of them, which would take seconds. This is enough
-    // for all of them at 384 kHz.
+    // Run silence through one sample at a time to find how far the output can fall behind, after a second for the resamplers to start. The timing
+    // takes too long to repeat at odd sample rates, so this stops after what's enough for 384 kHz.
     constexpr std::size_t MAX_FRAMES = BLOCK_FRAMES * 1280;
 
     auto        rate        = (std::size_t)sample_rate;
@@ -185,17 +184,21 @@ void Effect::clear()
     }
 
     m_block_size = 0;
+    m_order      = m_settings.order;
     m_fades_in   = {};
     m_last_dry   = {};
     restart_random();
 
-    m_preset_slot->restart();
+    write_preset();
+    m_preset_slot->reset(engine_preset(), {}, false);
 
     restart_chain(m_is_offline);
+    m_room_level = room_level();
+
     m_delay->clear();
     m_rack->clear();
-    m_quality->clear();
-    m_voice->clear();
+    m_quality.emplace(*m_rack_engine, m_settings.quality);
+    m_voice->clear(m_settings.voice);
 }
 
 std::int32_t Effect::to_host_samples(std::size_t frame_count) const noexcept
@@ -225,7 +228,7 @@ void Effect::process(ConstChannelPointers input, ChannelPointers output, std::si
 void Effect::push(ConstChannelPointers input, std::size_t frame_count)
 {
     std::array<double *, 2> resampled{};
-    std::int32_t            resampled_count{};
+    int                     resampled_count{};
     for (std::size_t i{}; i < 2; ++i)
     {
         // Another plugin can send broken numbers, and those would stay in the resamplers and echoes.
@@ -242,7 +245,7 @@ void Effect::push(ConstChannelPointers input, std::size_t frame_count)
         return (std::int32_t)std::lround(std::clamp(value * SAMPLE_SCALE, -LIMIT, LIMIT));
     };
 
-    for (std::int32_t i{}; i < resampled_count; ++i)
+    for (int i{}; i < resampled_count; ++i)
     {
         m_block[m_block_size] = {.left = to_sample(resampled[0][i]), .right = to_sample(resampled[1][i])};
         ++m_block_size;
@@ -369,16 +372,20 @@ void Effect::process_preset()
         m_preset_slot->start(preset, {}, sources);
     }
 
-    auto      input = m_block;
-    auto      dry   = m_block;
-    std::span block = m_block;
-    if (preset_delay() > 0)
+    auto input   = m_block;
+    auto dry     = m_block;
+    bool is_late = preset_delay() > 0;
+    if (is_late || m_is_dry_late)
     {
-        std::ranges::copy(m_last_dry, dry.begin());
-        std::ranges::copy(block.first(block.size() - m_last_dry.size()), std::span{dry}.subspan(m_last_dry.size()).begin());
+        for (std::size_t i{}; i < BLOCK_FRAMES; ++i)
+        {
+            auto &late = i < m_last_dry.size() ? m_last_dry[i] : input[i - m_last_dry.size()];
+            dry[i]     = blend(m_is_dry_late ? late : input[i], is_late ? late : input[i], block_progress(i));
+        }
     }
 
-    std::ranges::copy(block.last(m_last_dry.size()), m_last_dry.begin());
+    m_is_dry_late = is_late;
+    std::ranges::copy(std::span{input}.last(m_last_dry.size()), m_last_dry.begin());
 
     m_preset_slot->process(m_block);
     m_chain->process(m_block, input);
@@ -437,6 +444,8 @@ void Effect::restart_chain(bool can_wait)
     bool is_ready = settings.preset != 0 && m_chain_builder->prepare(settings, ChainStart::Silence);
     m_chain.emplace(is_ready ? m_chain_builder->take() : nullptr);
     m_playing = is_ready ? settings : ChainSettings{.seed = m_seed};
+
+    m_is_dry_late = preset_delay() > 0;
 }
 
 void Effect::update_chain()

@@ -113,7 +113,11 @@ private:
 class VoiceCodecs::SpeexStream final : public VoiceStream
 {
 public:
-    SpeexStream(IVoiceCodec *codec, std::int32_t quality) : m_codec{codec} { m_codec->initialize(quality); }
+    SpeexStream(CreateInterfaceFn create_interface, IVoiceCodec *codec, std::int32_t quality) :
+        m_create_interface{create_interface}, m_codec{codec}, m_quality{quality}
+    {
+        m_codec->initialize(m_quality);
+    }
 
     // The DLL allocated it, so the DLL has to delete it too.
     ~SpeexStream() override { m_codec->release(); }
@@ -134,10 +138,26 @@ public:
         }
     }
 
-    void clear() override { m_codec->reset(); }
+    void clear() override
+    {
+        // `reset` keeps some of the old sound, so this needs a new one.
+        auto *codec = (IVoiceCodec *)m_create_interface(SPEEX_NAME, nullptr);
+        if (codec == nullptr)
+        {
+            m_codec->reset();
+
+            return;
+        }
+
+        m_codec->release();
+        m_codec = codec;
+        m_codec->initialize(m_quality);
+    }
 
 private:
-    IVoiceCodec *m_codec{};
+    CreateInterfaceFn m_create_interface{};
+    IVoiceCodec      *m_codec{};
+    std::int32_t      m_quality{};
 };
 
 std::shared_ptr<VoiceCodecs> VoiceCodecs::shared()
@@ -167,7 +187,7 @@ std::unique_ptr<VoiceStream> VoiceCodecs::make_speex(std::int32_t quality) const
 {
     auto *codec = (IVoiceCodec *)m_create_interface(SPEEX_NAME, nullptr);
 
-    return codec != nullptr ? std::make_unique<SpeexStream>(codec, quality) : nullptr;
+    return codec != nullptr ? std::make_unique<SpeexStream>(m_create_interface, codec, quality) : nullptr;
 }
 
 std::expected<void, std::string> VoiceCodecs::load_celt()

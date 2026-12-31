@@ -74,11 +74,11 @@ public:
     // This allocates, so never call it on an audio thread.
     EffectUnit(
         Engine &engine, std::int32_t preset, MixMode mix_mode = MixMode::Plain, std::size_t replay_blocks = FadingSlot::DEFAULT_REPLAY_BLOCKS
-    ) : m_engine{engine}, m_slot{engine, preset, replay_blocks}, m_mix_mode{mix_mode}
+    ) : m_engine{engine}, m_slot{engine, preset, replay_blocks}, m_mix_mode{mix_mode}, m_has_tail{replay_blocks >= FadingSlot::TAIL_REPLAY_BLOCKS}
     {}
 
-    // Does nothing while `mix` is 0. The mixing happens here, so changing it doesn't restart the engine's effect. The first call after `clear` starts
-    // right at `mix`, and later ones fade to it.
+    // Leaves the sound alone while `mix` is 0. The mixing happens here, so changing it doesn't restart the engine's effect. The first call after
+    // `clear` starts right at `mix`, and later ones fade to it.
     void process(Block &block, const Values &values, float mix, std::optional<SlotLevels> levels = {});
 
     // Forgets the old sound, for the start of playback.
@@ -90,6 +90,7 @@ private:
     Engine                   &m_engine;
     FadingSlot                m_slot;
     MixMode                   m_mix_mode{};
+    bool                      m_has_tail{};
     Values                    m_values{};
     std::optional<SlotLevels> m_levels{};
     float                     m_mix{};

@@ -77,7 +77,7 @@ public:
     // Starts over from silence. While offline, `process` can take as long as it needs.
     void prepare(double sample_rate, const EffectSettings &settings, bool is_offline = false);
 
-    // Forgets the old sound and keeps the settings. Call `prepare` first. This is quick enough for an audio thread.
+    // Starts over from silence with the settings from `set`. Call `prepare` first. This is quick enough for an audio thread.
     void clear();
 
     auto latency() const noexcept { return m_latency; }
@@ -172,6 +172,7 @@ private:
 
     // The end of the last block before the preset, since rooms are late.
     std::array<StereoSample, LowRates::DELAY_FRAMES> m_last_dry{};
+    bool                                             m_is_dry_late{};
 
     std::optional<Delay>   m_delay{};
     std::optional<Rack>    m_rack{};

@@ -1,6 +1,7 @@
 // These change the preset file of Team Fortress 2 like an update could, so they skip without the game.
 
 #include "effect/catalog.hpp"
+#include "effect/preset_values.hpp"
 #include "effect/presets.hpp"
 #include "engine/engine.hpp"
 #include "engine/preset_file.hpp"
@@ -118,6 +119,49 @@ TEST(PresetFileTest, FingerprintIgnoresHowItsWritten)
     EXPECT_FALSE(parse_presets("{ 0 LINEAR { DLY 1 }"));
     EXPECT_FALSE(parse_presets("{ 0 LINEAR } }"));
     EXPECT_FALSE(parse_presets(""));
+}
+
+// Installing or removing a game can hand its presets over to another one.
+TEST_F(CatalogTest, KeepsChangesWhenAnotherGameHasThePreset)
+{
+    auto text                                     = std::format("{{ 0 {}}}\n", NEW_SETTINGS);
+    auto files                                    = to_files(m_presets);
+    files[(std::size_t)PresetGame::Deadlock].text = text;
+    Catalog before{files, m_bin_directory};
+
+    files[(std::size_t)PresetGame::CounterStrike2].text = text;
+    Catalog after{files, m_bin_directory};
+
+    auto &old_preset = before[KNOWN_PRESETS.size()];
+    ASSERT_EQ(old_preset.identity.game, PresetGame::Deadlock);
+
+    auto found = after.find(old_preset.identity);
+    ASSERT_NE(found.slot, 0u);
+    EXPECT_EQ(found.message, "");
+
+    auto &new_preset = after[found.slot];
+    ASSERT_EQ(new_preset.identity.game, PresetGame::CounterStrike2);
+
+    auto changed      = old_preset.effects.values;
+    changed.is_off[0] = true;
+    std::vector<PresetEdit> edits{};
+    store_edit(edits, old_preset, changed);
+
+    auto  moved = clean_edits(after, edits);
+    auto *kept  = find_edit(moved, new_preset);
+    ASSERT_NE(kept, nullptr);
+    EXPECT_EQ(*kept, changed);
+
+    // It goes back the same way, and never replaces changes that the other game's preset has already.
+    EXPECT_EQ(clean_edits(before, moved), edits);
+
+    auto other      = changed;
+    other.is_off[0] = false;
+    other.is_off[1] = true;
+    other.added[1]  = ProcessorType::Delay;
+    other           = clean_values(new_preset.effects, other);
+    store_edit(edits, new_preset, other);
+    EXPECT_EQ(clean_edits(after, edits), edits);
 }
 
 TEST_F(CatalogTest, FollowsMovedPresets)
@@ -272,6 +316,16 @@ TEST_F(CatalogTest, LeavesOutBrokenPresets)
     auto found = catalog.find(before[TUNNEL_LARGE].identity);
     EXPECT_EQ(found.slot, 0u);
     EXPECT_EQ(found.message, "Couldn't find a working Tunnel Large in Source.");
+
+    // From a newer version that has one more game.
+    found = catalog.find({.game = (PresetGame)PRESET_GAME_COUNT, .name = "New", .fingerprint = 1});
+    EXPECT_EQ(found.slot, 0u);
+    EXPECT_EQ(found.message, "New needs a newer version of Source DSP.");
+
+    // From a slot that no preset uses.
+    found = catalog.find({});
+    EXPECT_EQ(found.slot, 0u);
+    EXPECT_EQ(found.message, "");
 }
 
 TEST_F(CatalogTest, OnlyListsTheGamesOwnPresetsUnderIt)

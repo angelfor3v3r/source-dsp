@@ -8,6 +8,7 @@
 #include "effect/presets.hpp"
 #include "engine/engine.hpp"
 #include "engine/graph_file.hpp"
+#include "engine/library.hpp"
 #include "engine/recording.hpp"
 #include "engine/steam.hpp"
 #include "engine/vmix.hpp"
@@ -35,6 +36,7 @@
 #include <thread>
 #include <utility>
 #include <vector>
+#include <Windows.h>
 
 using namespace source_dsp;
 using namespace std::string_literals;
@@ -218,7 +220,7 @@ TEST_F(DeadlockTest, PlaysInteriorsInTheMiddle)
 // They aren't in its preset file. The reader comes from Counter-Strike 2, since the game's own only works while it runs.
 TEST_F(VMixTest, ReadsThePresetsInAlyxsMix)
 {
-    if (!find_steam_app(HALF_LIFE_ALYX_APP_ID))
+    if (is_missing(HALF_LIFE_ALYX_APP_ID))
     {
         GTEST_SKIP() << "Half-Life: Alyx isn't installed.";
     }
@@ -245,11 +247,41 @@ TEST_F(VMixTest, KnowsEveryEffectByItsSettings)
     }
 }
 
+// Otherwise, its `tier0.dll` puts its own crash handler back on every crash, even if something catches it. That one writes a dump into the current
+// folder and ends the process.
+TEST_F(VMixTest, KeepsTheCrashHandler)
+{
+    auto  handler  = [](EXCEPTION_POINTERS *) -> LONG { return EXCEPTION_CONTINUE_SEARCH; };
+    auto *original = SetUnhandledExceptionFilter(handler);
+    auto  crash    = []
+    {
+        *(volatile std::int32_t *)8 = 0;
+
+        return true;
+    };
+    {
+        auto bin_directory = find_steam_app(COUNTER_STRIKE_2_APP_ID).value() / "game" / "bin" / "win64";
+        auto tier0         = Library::hold(bin_directory / "tier0.dll");
+        EXPECT_NE(tier0.module(), nullptr);
+        EXPECT_EQ(SetUnhandledExceptionFilter(handler), handler);
+        EXPECT_FALSE(run_guarded(crash));
+
+        auto mix    = VMix::load(bin_directory);
+        auto reader = GraphReader::load(bin_directory);
+        EXPECT_TRUE(mix);
+        EXPECT_TRUE(reader);
+        EXPECT_EQ(SetUnhandledExceptionFilter(handler), handler);
+        EXPECT_FALSE(run_guarded(crash));
+    }
+
+    EXPECT_EQ(SetUnhandledExceptionFilter(original), handler);
+}
+
 // With flat settings, a recorded reverb only has to be the recording itself.
 TEST_F(VMixTest, PlaysTheWholeRecording)
 {
     // The recordings are all in its files.
-    if (!find_steam_app(DEADLOCK_APP_ID))
+    if (is_missing(DEADLOCK_APP_ID))
     {
         GTEST_SKIP() << "Deadlock isn't installed.";
     }

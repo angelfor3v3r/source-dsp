@@ -18,6 +18,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <limits>
 #include <optional>
 #include <span>
 #include <string>
@@ -49,6 +50,9 @@ auto find_game(int32 game, std::uint64_t fingerprint) noexcept
 
     return is_moved ? PresetGame::Source : (PresetGame)game;
 }
+
+// Stands for every game that only a newer version has.
+constexpr auto UNKNOWN_GAME = (PresetGame)PRESET_GAME_COUNT;
 
 bool is_game(int32 game) noexcept
 {
@@ -155,15 +159,25 @@ std::optional<PresetIdentity> read_identity(IBStreamer &streamer)
 {
     int32  game = NO_GAME;
     uint64 fingerprint{};
-    if (!streamer.readInt32(game) || !is_game(game) || !streamer.readInt64u(fingerprint))
+    if (!streamer.readInt32(game) || game == NO_GAME || !streamer.readInt64u(fingerprint))
     {
         return {};
     }
 
-    std::array<char8, 128> name{};
-    streamer.readString8(name.data(), name.size());
+    std::string name{};
+    char8       character{};
+    while (streamer.readChar8(character) && character != '\0')
+    {
+        name += character;
+    }
 
-    return PresetIdentity{.game = find_game(game, fingerprint), .name = name.data(), .fingerprint = fingerprint};
+    // A newer version can have more games. This keeps their number, so saving the project here doesn't lose the preset.
+    if (game < 0 || game > std::numeric_limits<std::uint8_t>::max())
+    {
+        return {};
+    }
+
+    return PresetIdentity{.game = find_game(game, fingerprint), .name = std::move(name), .fingerprint = fingerprint};
 }
 
 bool write_identity(IBStreamer &streamer, const PresetIdentity &identity)
@@ -250,13 +264,17 @@ std::optional<PluginState> read_state(IBStream *stream)
     {
         PresetEdit edit{};
         int32      game{};
-        if (!streamer.readInt32(game) || !is_game(game) || !streamer.readInt64u(edit.fingerprint) || !read_processors(streamer, edit.values))
+        if (!streamer.readInt32(game) || !streamer.readInt64u(edit.fingerprint) || !read_processors(streamer, edit.values))
         {
-            return state;
+            break;
         }
 
-        edit.game = find_game(game, edit.fingerprint);
-        state.edits.emplace_back(edit);
+        // The count can be wrong in a broken project, and there's at most one change per preset.
+        if (state.edits.size() < PRESET_SLOT_COUNT)
+        {
+            edit.game = is_game(game) ? find_game(game, edit.fingerprint) : UNKNOWN_GAME;
+            state.edits.emplace_back(edit);
+        }
     }
 
     // Older versions don't have this part.
@@ -267,6 +285,9 @@ std::optional<PluginState> read_state(IBStream *stream)
             break;
         }
     }
+
+    // These have to stay until here, because what was added is in the same order.
+    std::erase_if(state.edits, [](const PresetEdit &edit) { return edit.game == UNKNOWN_GAME; });
 
     return state;
 }
@@ -312,7 +333,7 @@ std::optional<SavedPreset> read_preset(IBStream *stream)
     }
 
     auto identity = read_identity(streamer);
-    if (!identity)
+    if (!identity || !is_game((int32)identity->game))
     {
         return {};
     }
@@ -345,10 +366,12 @@ std::optional<PresetChange> read_preset_message(Vst::IMessage *message)
 
     PresetChange change{};
     int64        slot{};
+    int64        result{};
     const void  *data{};
     uint32       size{};
     auto        *attributes = message->getAttributes();
     if (attributes->getInt(PRESET_SLOT_ATTRIBUTE, slot) != kResultTrue
+        || attributes->getInt(PRESET_RESULT_ATTRIBUTE, result) != kResultTrue
         || attributes->getBinary(PRESET_VALUES_ATTRIBUTE, data, size) != kResultTrue
         || slot < 0
         || slot >= (int64)PRESET_SLOT_COUNT
@@ -357,7 +380,8 @@ std::optional<PresetChange> read_preset_message(Vst::IMessage *message)
         return {};
     }
 
-    change.slot = (std::size_t)slot;
+    change.slot   = (std::size_t)slot;
+    change.result = (PresetCheck)result;
     std::memcpy(&change.values, data, size);
 
     return change;
@@ -367,6 +391,7 @@ void write_preset_message(Vst::IMessage *message, const PresetChange &change)
 {
     message->setMessageID(PRESET_MESSAGE);
     message->getAttributes()->setInt(PRESET_SLOT_ATTRIBUTE, (int64)change.slot);
+    message->getAttributes()->setInt(PRESET_RESULT_ATTRIBUTE, (int64)change.result);
     message->getAttributes()->setBinary(PRESET_VALUES_ATTRIBUTE, &change.values, sizeof(change.values));
 }
 

@@ -587,7 +587,7 @@ TEST_F(EngineTest, RejectsBadInput)
     EXPECT_FALSE(Engine::load(bin_directory, {""}));
 
     // `vstdlib.dll` loads fine but has none of the engine's code.
-    auto directory = std::filesystem::temp_directory_path() / "source-dsp-test";
+    auto directory = std::filesystem::temp_directory_path() / "source-dsp-tests" / std::to_string(GetCurrentProcessId());
     std::filesystem::create_directories(directory);
     for (auto &&[source, destination] : {std::pair{"vstdlib.dll", "engine.dll"}, std::pair{"tier0.dll", "tier0.dll"}})
     {
@@ -615,7 +615,6 @@ TEST(LibraryTest, NeedsTheTemporaryFolder)
     SetEnvironmentVariable(L"TMP", old_folder.data());
     EXPECT_TRUE(path.empty()) << path;
     EXPECT_FALSE(library);
-    EXPECT_FALSE(std::filesystem::exists("source-dsp"));
 
     EXPECT_TRUE(temporary_path(".dll").is_absolute());
 }

@@ -1,8 +1,13 @@
 #include "library.hpp"
 
+#include "decoder.hpp"
+#include "pe_image.hpp"
 #include "utility.hpp"
 
+#include <Zydis/Zydis.h>
+
 #include <atomic>
+#include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <expected>
@@ -11,6 +16,7 @@
 #include <fstream>
 #include <ios>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -106,6 +112,111 @@ private:
     bool      m_is_active{};
 };
 
+// Source 2's `tier0.dll` has a function that Windows calls on every crash. It replaces the host's crash handler with one that writes a dump and ends
+// the process, even if something catches that crash. This finds where the DLL keeps that function's handle, or returns null if it doesn't store one.
+void **find_crash_hook(HMODULE module)
+{
+    // This only jumps to the function that adds the hook.
+    auto *code = (std::byte *)GetProcAddress(module, "MiniDumpRegisterForUnhandledExceptions");
+    if (code == nullptr)
+    {
+        return nullptr;
+    }
+
+    Image64 image{module};
+    Decoder decoder{Architecture::X64};
+    auto    find_target = [&](const Instruction &instruction, std::size_t operand_index) noexcept -> void *
+    {
+        ZyanU64 target{};
+        auto    operands = decoder.decode_operands(instruction);
+        auto   *address  = code + instruction.offset;
+        if (!ZYAN_SUCCESS(ZydisCalcAbsoluteAddress(&instruction.info, &operands[operand_index], (ZyanU64)address, &target))
+            || !image.contains((void *)target))
+        {
+            return nullptr;
+        }
+
+        return (void *)target;
+    };
+
+    constexpr std::size_t MAX_SIZE = 256;
+    if (!image.contains(code + MAX_SIZE))
+    {
+        return nullptr;
+    }
+
+    auto jump = decoder.decode({code, MAX_SIZE});
+    if (jump && jump->info.mnemonic == ZYDIS_MNEMONIC_JMP)
+    {
+        code = (std::byte *)find_target(jump.value(), 0);
+        if (code == nullptr || !image.contains(code + MAX_SIZE))
+        {
+            return nullptr;
+        }
+    }
+
+    auto **import = image.find_import("KERNEL32.dll", "AddVectoredExceptionHandler");
+    bool   is_added{};
+    void **handle{};
+    auto   result = decoder.for_each(
+        {code, MAX_SIZE},
+        [&](const Instruction &instruction) noexcept
+        {
+            // The handle gets stored right after the call.
+            if (is_added)
+            {
+                // Another version could store something else there, which has to stay as it is.
+                auto source = decoder.decode_operands(instruction)[1];
+                if (instruction.info.mnemonic == ZYDIS_MNEMONIC_MOV
+                    && source.type == ZYDIS_OPERAND_TYPE_REGISTER
+                    && source.reg.value == ZYDIS_REGISTER_RAX)
+                {
+                    handle = (void **)find_target(instruction, 0);
+                }
+
+                return false;
+            }
+
+            is_added = import != nullptr && instruction.info.mnemonic == ZYDIS_MNEMONIC_CALL && find_target(instruction, 0) == import;
+
+            return true;
+        }
+    );
+
+    return result ? handle : nullptr;
+}
+
+void remove_crash_hook(HMODULE module)
+{
+    auto **place = module != nullptr ? find_crash_hook(module) : nullptr;
+    if (place == nullptr)
+    {
+        return;
+    }
+
+    // The DLL removes it too when it unloads, unless there's none.
+    auto *handle = std::atomic_ref{*place}.exchange(nullptr);
+    if (handle != nullptr)
+    {
+        RemoveVectoredExceptionHandler(handle);
+    }
+}
+
+// Loading Source 2's `tier0.dll` also replaces the host's crash handler, so this puts the old one back.
+auto load_module(const std::filesystem::path &path, std::uint32_t flags)
+{
+    auto *handler = SetUnhandledExceptionFilter(nullptr);
+    SetUnhandledExceptionFilter(handler);
+
+    auto *module        = LoadLibraryEx(path.c_str(), nullptr, flags);
+    auto  windows_error = GetLastError();
+    SetUnhandledExceptionFilter(handler);
+    remove_crash_hook(module);
+    SetLastError(windows_error);
+
+    return module;
+}
+
 } // namespace
 
 std::filesystem::path temporary_path(std::string_view extension)
@@ -175,12 +286,15 @@ std::expected<Library, std::string> Library::load(const std::filesystem::path &o
     }
 
     auto cookie        = AddDllDirectory(original_path.parent_path().c_str());
-    library.m_module   = LoadLibraryEx(library.m_copy_path.c_str(), nullptr, LOAD_LIBRARY_SEARCH_USER_DIRS | LOAD_LIBRARY_SEARCH_SYSTEM32);
+    library.m_module   = load_module(library.m_copy_path, LOAD_LIBRARY_SEARCH_USER_DIRS | LOAD_LIBRARY_SEARCH_SYSTEM32);
     auto windows_error = GetLastError();
     if (cookie != nullptr)
     {
         RemoveDllDirectory(cookie);
     }
+
+    // Another DLL may have loaded it from the same folder.
+    remove_crash_hook(GetModuleHandle((original_path.parent_path() / "tier0.dll").c_str()));
 
     if (library.m_module == nullptr)
     {
@@ -190,10 +304,10 @@ std::expected<Library, std::string> Library::load(const std::filesystem::path &o
     return library;
 }
 
-Library Library::hold(const std::filesystem::path &path) noexcept
+Library Library::hold(const std::filesystem::path &path)
 {
     Library library{};
-    library.m_module = LoadLibraryEx(path.c_str(), nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+    library.m_module = load_module(path, LOAD_LIBRARY_SEARCH_SYSTEM32);
 
     return library;
 }

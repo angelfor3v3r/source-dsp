@@ -134,9 +134,9 @@ void Voice::start(Path &path, std::size_t line)
     }
 }
 
-void Voice::clear()
+void Voice::clear(const VoiceSettings &settings)
 {
-    start(m_current, m_current.line);
+    start(m_current, find_line(settings));
     m_next.line      = Line::Off;
     m_waiting_blocks = 0;
 }

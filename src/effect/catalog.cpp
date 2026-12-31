@@ -281,7 +281,7 @@ GameGraphs read_graphs(const GraphSource &source, std::optional<GraphReader> &re
                 auto loaded_recordings = load_recordings(graph, vpk.value(), recordings);
                 if (loaded_recordings)
                 {
-                    graphs.files.emplace_back(identity->first, effect_name, std::move(graph));
+                    graphs.files.emplace_back(GraphFile{.index = identity->first, .name = effect_name, .graph = std::move(graph)});
                 }
                 else
                 {
@@ -302,7 +302,7 @@ GameGraphs read_graphs(const GraphSource &source, std::optional<GraphReader> &re
         auto graph = reader->read(contents);
         if (graph)
         {
-            graphs.files.emplace_back(identity->first, std::string{identity->second}, std::move(graph.value()));
+            graphs.files.emplace_back(GraphFile{.index = identity->first, .name = std::string{identity->second}, .graph = std::move(graph.value())});
         }
     }
 
@@ -1000,6 +1000,12 @@ std::string Catalog::game_message() const noexcept
 
 FoundPreset Catalog::find(const PresetIdentity &identity) const
 {
+    // A host can select a slot that no preset uses, and save that.
+    if (identity.name.empty())
+    {
+        return {};
+    }
+
     auto search = [&](auto &&matches)
     {
         auto preset = std::ranges::find_if(m_slots, matches);
@@ -1007,20 +1013,18 @@ FoundPreset Catalog::find(const PresetIdentity &identity) const
         return preset == m_slots.end() ? std::optional<std::size_t>{} : (std::size_t)(preset - m_slots.begin());
     };
 
-    auto same =
-        search([&](auto &&preset)
-               { return preset.is_available && preset.identity.game == identity.game && preset.identity.fingerprint == identity.fingerprint; });
-    if (!same)
-    {
-        same = search([&](auto &&preset) { return preset.is_available && preset.identity.fingerprint == identity.fingerprint; });
-    }
-
+    auto same = find_same(identity.game, identity.fingerprint);
     if (same)
     {
         return {.slot = same.value(), .message = {}};
     }
 
     auto game = (std::size_t)identity.game;
+    if (game >= PRESET_GAME_COUNT)
+    {
+        return {.slot = 0, .message = std::format("{} needs a newer version of Source DSP.", identity.name)};
+    }
+
     if (!m_has_game[game])
     {
         // Keep the slot of a known preset, so it's still the selected one once the game is there.
@@ -1040,6 +1044,28 @@ FoundPreset Catalog::find(const PresetIdentity &identity) const
     }
 
     return {.slot = 0, .message = std::format("Couldn't find a working {} in {}.", identity.name, PRESET_GAME_LABELS[game])};
+}
+
+std::optional<std::size_t> Catalog::find_same(PresetGame game, std::uint64_t fingerprint) const noexcept
+{
+    std::optional<std::size_t> same{};
+    for (std::size_t i{}; i < m_slots.size(); ++i)
+    {
+        auto &preset = m_slots[i];
+        if (!preset.is_available || preset.identity.fingerprint != fingerprint)
+        {
+            continue;
+        }
+
+        if (preset.identity.game == game)
+        {
+            return i;
+        }
+
+        same = same.value_or(i);
+    }
+
+    return same;
 }
 
 } // namespace source_dsp

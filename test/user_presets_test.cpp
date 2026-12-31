@@ -91,7 +91,11 @@ TEST_F(UserPresetsTest, OnlyListsPresetsThatCanPlay)
 
     preset.values.is_off[0] = true;
     ASSERT_TRUE(save_user_preset(m_directory / u"Räume 音.sdpreset", preset));
-    ASSERT_TRUE(save_user_preset(m_directory / "LOUD.SDPRESET", preset));
+
+    // The other game doesn't have to be there, since this one has the same preset.
+    auto other_game          = preset;
+    other_game.identity.game = PresetGame::Deadlock;
+    ASSERT_TRUE(save_user_preset(m_directory / "LOUD.SDPRESET", other_game));
     ASSERT_TRUE(save_user_preset(m_directory / "Not a preset.txt", preset));
     ASSERT_TRUE(write_file(m_directory / "Damaged.sdpreset", "This isn't one."));
 

@@ -47,8 +47,8 @@ public:
 
     void process(Block &block, const VoiceSettings &settings);
 
-    // Forgets the old sound.
-    void clear();
+    // Forgets the old sound, and goes on with `settings` without a fade.
+    void clear(const VoiceSettings &settings);
 
     // The seed decides which packets get lost.
     void restart_random(std::uint32_t seed) { m_random.restart(seed); }

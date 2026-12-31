@@ -84,8 +84,8 @@ constexpr auto ARROW_UP        = "\xEF\x81\xB4"; // t
 constexpr auto ARROW_DOWN      = "\xEF\x81\xB5"; // u
 constexpr auto SYMBOL_SIZE     = 14.0;
 
-// Where the text starts on buttons and tabs.
-constexpr auto BUTTON_TEXT_INSET = 6.0;
+// Where the text starts on tabs.
+constexpr auto TAB_TEXT_INSET = 6.0;
 
 auto create_symbol_font()
 {
@@ -435,8 +435,7 @@ public:
         }
         else
         {
-            area.left += BUTTON_TEXT_INSET;
-            draw_window_text(context, getTitle(), area, m_theme, m_theme.button_text, m_is_enabled);
+            draw_window_text(context, getTitle(), area, m_theme, m_theme.button_text, m_is_enabled, VSTGUI::kCenterText);
         }
 
         setDirty(false);
@@ -555,7 +554,7 @@ public:
             fill(context, {area.right - line, area.bottom - line, area.right, area.bottom}, border.light);
         }
 
-        area.left += BUTTON_TEXT_INSET;
+        area.left += TAB_TEXT_INSET;
         context->setFont(m_text_font);
         draw_text(context, getTitle(), area, m_is_enabled ? m_theme.tab_text : m_theme.open_tab_text);
         setDirty(false);

@@ -21,7 +21,7 @@ constexpr std::uint16_t IN_DIRECTORY = 0x7FFF;
 template <class T>
 void append(std::string &bytes, T value)
 {
-    bytes.append((const char *)&value, sizeof(value));
+    bytes.append((char *)&value, sizeof(value));
 }
 
 // A package with only `scripts/sound.txt`, which starts with `preload` and goes on with `size` bytes from the start of `archive`.

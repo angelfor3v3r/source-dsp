@@ -129,7 +129,7 @@ TEST_F(SteamTest, OnlyFindsGamesThatAreFullyInstalled)
         SCOPED_TRACE(state.flags);
         write(m_directory / "steamapps" / "appmanifest_1.acf", std::format(R"("AppState" {{ "StateFlags" "{}" "installdir" "Game" }})", state.flags));
         auto game = find_steam_app(1, m_directory);
-        EXPECT_EQ(game.has_value(), state.is_installed);
+        EXPECT_EQ(!game, !state.is_installed);
         EXPECT_TRUE(game || game.error().is_missing);
     }
 }

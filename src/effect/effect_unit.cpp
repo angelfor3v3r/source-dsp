@@ -25,6 +25,7 @@ void EffectUnit::process(Block &block, const Values &values, float mix, std::opt
     {
         // Otherwise, the old sound is heard when the effect is turned back on.
         forget();
+        m_slot.remember(block);
 
         return;
     }
@@ -44,9 +45,15 @@ void EffectUnit::process(Block &block, const Values &values, float mix, std::opt
         {
             m_slot.start(preset, levels, DEFAULT_PROCESSOR_ORDER);
         }
-        else
+        else if (is_at_start || m_has_tail)
         {
             m_slot.reset(preset, levels, !is_at_start);
+        }
+        else
+        {
+            // Some effects take a while until anything comes out, which would be a gap in the sound. A reverb doesn't get this, since nobody expects
+            // it to play sound from before it was on.
+            m_slot.restart(preset, levels);
         }
 
         m_values = values;
@@ -71,6 +78,7 @@ void EffectUnit::process(Block &block, const Values &values, float mix, std::opt
 void EffectUnit::clear()
 {
     forget();
+    m_slot.forget_input();
     m_is_at_start = true;
 }
 
@@ -78,7 +86,7 @@ void EffectUnit::forget()
 {
     if (m_has_run)
     {
-        m_slot.clear();
+        m_slot.stop();
         m_has_run = false;
     }
 }

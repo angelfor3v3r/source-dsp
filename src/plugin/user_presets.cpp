@@ -98,7 +98,9 @@ std::vector<UserPreset> read_user_presets(const std::filesystem::path &directory
         for (std::size_t slot = 1; slot < PRESET_SLOT_COUNT; ++slot)
         {
             auto &preset = catalog[slot];
-            if (!preset.is_listed || preset.identity.game != saved->identity.game || preset.identity.fingerprint != saved->identity.fingerprint)
+
+            // Several games can have the same preset, but only one of them is listed.
+            if (!preset.is_listed || preset.identity.fingerprint != saved->identity.fingerprint)
             {
                 continue;
             }

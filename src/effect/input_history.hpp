@@ -35,6 +35,9 @@ public:
     // Starts at most `block_count` blocks ago. If another thread is going to read them, keep a few more, since new ones replace the oldest.
     Replay replay(std::size_t block_count) const noexcept;
 
+    // Whether there's no sound in the last `block_count` blocks. Only for the thread that calls `push`.
+    bool is_silent(std::size_t block_count) const noexcept;
+
     // How many blocks it hasn't played yet.
     auto remaining(const Replay &replay) const noexcept { return m_end.load() - replay.next; }
 

@@ -9,6 +9,8 @@
 
 #include <cmath>
 #include <cstddef>
+#include <initializer_list>
+#include <limits>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -71,6 +73,7 @@ TEST(ParameterTypesTest, ShowsTheStepThatPlays)
     // There's no entry for these, so they used to throw.
     EXPECT_EQ(to_text(filter, 1.5), "Bandpass");
     EXPECT_EQ(to_text(filter, -0.5), "Off");
+    EXPECT_EQ(to_text(filter, std::numeric_limits<double>::quiet_NaN()), "Off");
 
     auto steps = make_steps();
     for (std::size_t i{}; i <= 1000; ++i)
@@ -82,6 +85,22 @@ TEST(ParameterTypesTest, ShowsTheStepThatPlays)
 
     EXPECT_EQ(to_text(steps, to_normalized(Parameter::DelaySteps, 192.0)), "4:00");
     EXPECT_EQ(to_text(steps, to_normalized(Parameter::DelaySteps, 192.8)), "4:01");
+}
+
+// The SDK writes numbers without checking whether they fit, so these used to crash.
+TEST(ParameterTypesTest, ShowsNumbersThatMakeNoSense)
+{
+    auto steps = make_steps();
+    auto pan   = make_parameter<PanParameter>(Parameter::DelayPan);
+    auto mix   = make_parameter<EffectParameter>(Parameter::Mix);
+    for (auto &&parameter : std::initializer_list<const Vst::Parameter *>{&steps, &pan, &mix})
+    {
+        SCOPED_TRACE(parameter->getInfo().id);
+        EXPECT_EQ(to_text(*parameter, std::numeric_limits<double>::quiet_NaN()), to_text(*parameter, 0.0));
+        EXPECT_EQ(to_text(*parameter, -1e300), to_text(*parameter, 0.0));
+        EXPECT_EQ(to_text(*parameter, 1e300), to_text(*parameter, 1.0));
+        EXPECT_EQ(to_text(*parameter, std::numeric_limits<double>::infinity()), to_text(*parameter, 1.0));
+    }
 }
 
 TEST(ParameterTypesTest, ReadsTypedText)
@@ -99,6 +118,16 @@ TEST(ParameterTypesTest, ReadsTypedText)
     EXPECT_EQ(read(pan, "C"), 0.0);
     EXPECT_EQ(read(pan, "?"), std::nullopt);
     EXPECT_EQ(to_text(pan, to_normalized(Parameter::DelayPan, -30.0)), "30L");
+
+    auto distortion = make_parameter<SwitchParameter>(Parameter::DistortionOn, 1);
+    EXPECT_EQ(read(distortion, "On"), 1.0);
+    EXPECT_EQ(read(distortion, "off"), 0.0);
+    EXPECT_EQ(read(distortion, "1"), 1.0);
+    EXPECT_EQ(read(distortion, "5"), 1.0);
+    EXPECT_EQ(read(distortion, "0"), 0.0);
+    EXPECT_EQ(read(distortion, "abc"), std::nullopt);
+    EXPECT_EQ(to_text(distortion, 1.0), "On");
+    EXPECT_EQ(to_text(distortion, 0.0), "Off");
 
     auto mix = make_parameter<EffectParameter>(Parameter::Mix);
     EXPECT_NEAR(read(mix, "42 %").value_or(0.0), 42.0, 1e-9);

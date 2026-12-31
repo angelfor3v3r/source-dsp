@@ -246,8 +246,8 @@
 									"visible-when": "preset-edited",
 									"title": "Original",
 									"tooltip": "Plays and shows the preset without your changes. Uncheck it to get them back.",
-									"origin": "137, 0",
-									"size": "68, 24"
+									"origin": "134, 0",
+									"size": "66, 24"
 								}
 							},
 							"CTextButton": {
@@ -259,7 +259,7 @@
 									"title": "Save",
 									"kick-style": "true",
 									"tooltip": "Saves your changes as your own preset. It shows up at the end of the preset menu.",
-									"origin": "207, 0",
+									"origin": "202, 0",
 									"size": "40, 24"
 								}
 							},
@@ -272,8 +272,8 @@
 									"title": "",
 									"kick-style": "true",
 									"tooltip": "Puts the preset back to the game's own.",
-									"origin": "251, 0",
-									"size": "83, 24"
+									"origin": "244, 0",
+									"size": "90, 24"
 								}
 							},
 							"CView": {

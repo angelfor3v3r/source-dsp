@@ -96,7 +96,12 @@ struct DelayLine
 
     // `samples` has room for one more.
     std::int32_t length{};
-    std::uint8_t m_pad_01[44]{}; // 12
+
+    // A line with a moving delay fades from `old_delay` to `delay`. 4096 in `delay_mix` is all of the new one.
+    std::int32_t old_delay{};
+    std::int32_t delay{};
+    std::int32_t delay_mix{};
+    std::uint8_t m_pad_01[32]{}; // 24
 
     // Where the next sample goes. This moves backwards, so older samples come after it.
     std::int32_t *position{};
@@ -132,21 +137,35 @@ struct PitchState
 
 static_assert(sizeof(PitchState) == 96 && offsetof(PitchState, input_position) == 60 && offsetof(PitchState, output_position) == 72);
 
+// Moves to another random delay each time `countdown` gets to 0.
 struct ModulatedDelayState
 {
-    std::uint8_t m_pad_00[8]{}; // 0
+    std::uint8_t m_pad_00[1]{}; // 0
+    bool         is_moving{};
+    std::uint8_t m_pad_01[6]{}; // 2
     DelayLine   *line{};
+    std::uint8_t m_pad_02[4]{}; // 16
+    std::int32_t interval{};
+    std::int32_t countdown{};
+    std::uint8_t m_pad_03[4]{}; // 28
+
+    // How far it is on its way to the new delay.
+    std::array<std::uint8_t, 48> progress{};
 };
 
-static_assert(sizeof(ModulatedDelayState) == 16);
+static_assert(sizeof(ModulatedDelayState) == 80 && offsetof(ModulatedDelayState, interval) == 20);
 
+struct OscillatorState;
+
+// Its oscillator moves the delay, instead of a countdown.
 struct ChorusState
 {
     std::uint8_t         m_pad_00[8]{}; // 0
     ModulatedDelayState *delay{};
+    OscillatorState     *oscillator{};
 };
 
-static_assert(sizeof(ChorusState) == 16);
+static_assert(sizeof(ChorusState) == 24);
 
 struct ReverbState
 {

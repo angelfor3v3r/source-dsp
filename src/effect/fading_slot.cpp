@@ -42,8 +42,12 @@ void FadingSlot::start(std::int32_t preset, std::optional<SlotLevels> levels, co
     m_preset          = preset;
     m_faded_blocks    = 0;
 
-    auto scale = [](const std::optional<SlotLevels> &value) noexcept { return value ? value->scale : 1.0f; };
-    if (sources && m_engine.copy_sound(m_previous_slot.value(), m_slot, sources.value(), scale(m_levels) / scale(m_previous_levels)))
+    m_sources = sources;
+
+    // Copied echoes only fit to a sound that's still playing if the delays are the same. Otherwise, that needs a replay first. If only echoes are
+    // left, there's nothing to replay.
+    m_fades_inside = m_sources && m_engine.fits_exactly(m_previous_slot.value(), m_slot, m_sources.value());
+    if (m_sources && (m_fades_inside || m_history.is_silent(m_replay_blocks)) && copy_sound(false))
     {
         m_replay.reset();
         m_is_fresh = false;
@@ -51,6 +55,7 @@ void FadingSlot::start(std::int32_t preset, std::optional<SlotLevels> levels, co
         return;
     }
 
+    m_fades_inside = false;
     if (preset == 0)
     {
         // It only lets the sound through, so there's nothing to replay.
@@ -77,6 +82,46 @@ void FadingSlot::reset(std::int32_t preset, std::optional<SlotLevels> levels, bo
     m_is_fresh = fades_in;
     m_replay.reset();
     m_history.clear();
+}
+
+void FadingSlot::restart(std::int32_t preset, std::optional<SlotLevels> levels)
+{
+    release_previous();
+    m_engine.release(m_slot);
+    m_slot     = m_engine.allocate(preset);
+    m_levels   = levels;
+    m_preset   = preset;
+    m_is_fresh = m_history.is_silent(m_replay_blocks);
+    m_replay.reset();
+    if (m_is_fresh)
+    {
+        return;
+    }
+
+    auto replay = m_history.replay(m_replay_blocks);
+    while (!m_history.is_done(replay))
+    {
+        auto old_input = m_history.take(replay);
+        run(m_slot, m_levels, old_input);
+    }
+}
+
+void FadingSlot::stop()
+{
+    release_previous();
+    m_replay.reset();
+}
+
+float FadingSlot::volume_change() const noexcept
+{
+    auto scale = [](const std::optional<SlotLevels> &value) noexcept { return value ? value->scale : 1.0f; };
+
+    return scale(m_levels) / scale(m_previous_levels);
+}
+
+bool FadingSlot::copy_sound(bool has_replayed)
+{
+    return m_engine.copy_sound(m_previous_slot.value(), m_slot, m_sources.value(), volume_change(), has_replayed);
 }
 
 void FadingSlot::replay(std::size_t frame_count)
@@ -106,6 +151,12 @@ void FadingSlot::process(Block &block)
         }
 
         m_replay.reset();
+
+        if (m_sources)
+        {
+            // The old sound can have echoes from before the replay. If there are none, it doesn't copy anything.
+            copy_sound(true);
+        }
     }
 
     m_history.push(input);
@@ -128,6 +179,12 @@ void FadingSlot::process(Block &block)
     run(m_slot, m_levels, block);
     cross_fade(input, block, m_faded_blocks);
     ++m_faded_blocks;
+    if (m_fades_inside)
+    {
+        auto end = (float)m_faded_blocks / FADE_BLOCKS;
+        m_engine.fade_sound(m_previous_slot.value(), m_slot, volume_change(), BLOCK_FRAMES, end - 1.0f / FADE_BLOCKS, end);
+    }
+
     if (m_faded_blocks == FADE_BLOCKS)
     {
         release_previous();
